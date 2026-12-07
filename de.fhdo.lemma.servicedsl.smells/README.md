@@ -2,15 +2,19 @@
 
 **How to run it: [`docs/smell-resolution-guide.md`](../docs/smell-resolution-guide.md)** — the Eclipse route, the shell route, verification, and what to do when it goes wrong.
 
-Detects **Non-Secured Service-to-Service Communications** — §3.7 of Ponce et
-al. (2022) — in LEMMA service models. Select one or more `.services` files,
-**Detect security smells** from the context menu, and a Markdown report lands
-beside the first of them and opens.
+Detects two smells of Ponce et al. (2022) in LEMMA service models:
+**Non-Secured Service-to-Service Communications** (§3.7), from the channel
+facts, and **Hardcoded secrets** (§3.6), from the credential facts. One run,
+one report, because both read the same models. Select one or more `.services`
+files, **Detect security smells** from the context menu, and a Markdown report
+lands beside the first of them and opens.
 
 ```
-Findings                            9
-Channels judged protected           0
-Channels that could not be judged   0
+Findings                            11
+Channels judged protected            0
+Channels that could not be judged    0
+Credentials kept in the repository  10
+Services with no credential fact     1
 
 ### CustomerManagement → CustomerCore
 - Channel: call to CustomerCore
@@ -35,7 +39,7 @@ A finding carries no severity either. The literature does not rank these smells,
 and inventing a ranking would put a judgement in the tool that belongs to
 whoever reads it.
 
-## What the rule decides
+## What the channel rule decides
 
 For every interaction between two microservices **of the application**:
 
@@ -63,6 +67,35 @@ Where TLS is in place but `clientAuth` is not `need`, the finding says so: the
 paper's refactoring is *mutual* TLS because it also authenticates the peers,
 which is what additionally mitigates §3.8 Unauthenticated traffic.
 
+## What the credential rule decides
+
+§3.6 is a credential kept in plain form in the configuration or the repository
+instead of in a secret store. One field decides it, and it is not the property's
+name:
+
+| `valueForm` of a `ConfiguredCredential` | Outcome |
+|---|---|
+| `literal` | a **finding** - the value is in the repository |
+| `placeholder` | judged clean; what the deployment puts behind the name is one level out |
+| `empty` | **not decidable** - an empty password is a store's default on one system and injected on another |
+| no such aspect on a service | **not looked at**, counted apart from the clean ones |
+
+`spring.datasource.password = sa` and
+`spring.datasource.password = ${DB_PASSWORD}` are the same property under the
+same name, and only the first is the smell. The last row is what keeps the
+result honest: a service that holds no credential and a service whose
+configuration was never read look identical in the models.
+
+**Every entry names a property and never a value.** The fact carries none, by
+design on the MRF side: a report that quoted the password would publish it into
+one more place than the repository already does. A test asserts that no value of
+the fixture reaches the report.
+
+Findings group by the **store**, not by the property and not by the service:
+moving every database password of a system into a secret store is one piece of
+work however many services declare one. Two unrelated databases group as one
+cause, because the fact names the kind of store and not the instance.
+
 ## What it found in Lakeside Mutual
 
 ```
@@ -89,6 +122,35 @@ channels had not been looked at**. The gRPC endpoint is the sharper of the two:
 the proposal guided by the models never touched it, and the unguided run
 secured it, which is a difference no gate could see while the detector could
 not either.
+
+```
+10 credentials in 4 services, every one stated in the repository, over 3 causes
+   database   spring.datasource.password   CustomerCore, CustomerManagement,
+                                           CustomerSelfService, PolicyManagement
+   apiKey     apikey.validkeys             CustomerCore
+              apikey.value                 CustomerManagement, CustomerSelfService,
+                                           PolicyManagement
+   broker     spring.activemq.password     CustomerSelfService, PolicyManagement
+                                           ─────
+   0 referenced from the environment, 0 undecided, 1 service with no credential fact
+```
+
+The service with no credential fact is **RiskManagement**, and it is the
+clearest case for why that is counted apart rather than called clean: it *is*
+configured for an authenticated broker - its `MessageQueue` aspect says
+`credentialsConfigured = "true"` - and the credential sits in a `config.json`
+that the configuration reader does not read. Reported as not looked at, which
+is what it is.
+
+Five of the system's properties match a substring pattern over `key`, `token` or
+`user` and are **not** credentials: `apikey.header`, `token.header`,
+`token.expiration`, `spring.datasource.username` and `spring.activemq.user`. A
+classifier keyed on substrings would report more false positives than findings
+on the one system whose positive case is real, which is why the name table keys
+on the segments of a property name.
+
+The negative case - a credential referenced rather than stated - exists nowhere
+in either sample system, so it is fixture-only, exactly as every TLS case is.
 
 ## Where its view ends
 
@@ -120,7 +182,7 @@ java de.fhdo.lemma.servicedsl.smells.test.SmellDetectionTest
 python3 ../de.fhdo.lemma.diagram.common/tools/check-bundle-requires.py .
 ```
 
-176 checks, no database and no running Eclipse. The fixtures under `test/` carry
+207 checks, no database and no running Eclipse. The fixtures under `test/` carry
 what no sample system has — TLS anywhere, a TLS broker, a callee with both kinds
 of connector — because **neither Lakeside Mutual nor park-and-charge configures
 TLS at all**. So the rule's *negative* case is fixture-only.
@@ -137,10 +199,14 @@ Every decision is defended by a mutation that turns it red:
 
 ## Structure
 
-`NonSecuredCommunicationDetector` is a function of a `ServiceGraph` and nothing
-else: no file system, no workspace, no Eclipse. `SmellReport` is a function of
-the result. `DetectSmellsHandler` is the shell that finds the selection, writes
-the report and opens it.
+`NonSecuredCommunicationDetector` and `HardcodedSecretsDetector` are each a
+function of a `ServiceGraph` and nothing else: no file system, no workspace, no
+Eclipse. They share nothing but the report and `RootCause`, because the two
+smells have nothing in common - one is about who talks to whom and the other
+about what the repository holds, so a service that calls nobody can have the
+second. `SmellReport` is a function of both results, and leaves the credential
+section out entirely where that detection did not run. `DetectSmellsHandler` is
+the shell that finds the selection, writes the report and opens it.
 
 The `ServiceGraph` and its reader come from `de.fhdo.lemma.servicedsl.diagram`,
 which this bundle requires. That makes a diagram bundle the host of the service
@@ -151,9 +217,9 @@ extracting it, a third would.
 ## What only Eclipse can confirm
 
 Whether the menu entry appears on a `.services` selection and whether the
-handler resolves in a running workbench. The detector and the report were
+handler resolves in a running workbench. Both detectors and the report were
 exercised headlessly against the models generated from the real database, and
-produced the nine findings above.
+produced the eleven channel findings and the ten credential findings above.
 
 ## The second way: a warning in the model editor
 

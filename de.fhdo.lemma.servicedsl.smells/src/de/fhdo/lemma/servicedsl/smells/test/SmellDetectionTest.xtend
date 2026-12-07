@@ -6,9 +6,11 @@ import de.fhdo.lemma.operationdsl.diagram.NodeKind
 import de.fhdo.lemma.operationdsl.diagram.OperationGraph
 import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
+import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.Finding
+import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
@@ -27,7 +29,9 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Checks the detection of Non-Secured Service-to-Service Communications.
+ * Checks the detection of the two smells this bundle judges:
+ * Non-Secured Service-to-Service Communications (§3.7) and Hardcoded secrets
+ * (§3.6).
  *
  * Run it from the IDE with "Run As -> Java Application", with this bundle as
  * the working directory. No database and no running Eclipse are needed.
@@ -71,6 +75,14 @@ class SmellDetectionTest {
         applyingRefusesRatherThanGuesses
         anApplyIsPlannedBeforeItRuns
         applyingStagesOnlyThePatchsFiles
+        aLiteralCredentialIsTheSmell
+        aReferencedCredentialIsNotTheSmell
+        anEmptyCredentialIsNotDecidable
+        aCredentialUnderAProfileIsReportedWithIt
+        aServiceWithNoCredentialFactIsCountedApart
+        credentialFindingsGroupByTheirStore
+        theReportNamesTheCredentialAndNotItsValue
+        bothSmellsAreJudgedFromOneGraph
 
         println('''
         ---
@@ -387,6 +399,181 @@ class SmellDetectionTest {
             Paths.get(FIXTURES + fixture) as Path
         ])
         return new NonSecuredCommunicationDetector().detect(graph)
+    }
+
+    /**
+     * A credential whose value is stated in the configuration.
+     *
+     * The finding of §3.6, and the only form of the four that is one. Catches
+     * a rule keyed on the property's name rather than on the value's form:
+     * ``spring.datasource.password`` is the same property whether its value is
+     * ``sa`` or ``${DB_PASSWORD}``, and only the first is the smell.
+     */
+    private def static void aLiteralCredentialIsTheSmell() {
+        val result = judgeCredentials("/credentials.services")
+        val finding = result.findings.findFirst[
+            service == "LiteralService" && property == "spring.datasource.password"]
+
+        check("a credential stated in the repository is a finding", finding !== null, true)
+        check("the finding names the kind of store", finding?.kind, "database")
+        check("and says why it is one",
+            finding?.reason?.contains("stated in the repository"), true)
+        check("two kinds on one service are two findings",
+            result.findings.filter[service == "LiteralService"].size, 2)
+    }
+
+    /**
+     * The same property, referenced from the environment.
+     *
+     * Catches a rule that reports every credential-shaped property. The
+     * repository states a name here, not a credential, so this is the negative
+     * case - and no sample system available here provides one, which is why it
+     * is a fixture.
+     */
+    private def static void aReferencedCredentialIsNotTheSmell() {
+        val result = judgeCredentials("/credentials.services")
+
+        check("a referenced credential is no finding",
+            result.findings.exists[service == "InjectedService"], false)
+        check("it is reported as referenced instead",
+            result.referenced.exists[contains("InjectedService")], true)
+        check("and the report names what it references",
+            result.referenced.exists[contains("DB_PASSWORD")], true)
+    }
+
+    /**
+     * A credential-shaped property with no value at all.
+     *
+     * Neither a finding nor clean: an empty password is a real default on some
+     * stores and a value supplied elsewhere on others. Catches a rule with two
+     * outcomes, which would have to call this one of them.
+     */
+    private def static void anEmptyCredentialIsNotDecidable() {
+        val result = judgeCredentials("/credentials.services")
+
+        check("an empty credential is no finding",
+            result.findings.exists[service == "EmptyService"], false)
+        check("and not clean either",
+            result.referenced.exists[contains("EmptyService")], false)
+        check("it is undecided, with the reason",
+            result.undecided.exists[contains("EmptyService") && contains("no value at all")],
+            true)
+    }
+
+    /**
+     * A credential declared only under a profile.
+     *
+     * Catches a rule that drops it. A credential in
+     * ``application-test.properties`` is in the repository too; whether it
+     * guards anything is the reader's judgement, so the profile is named.
+     */
+    private def static void aCredentialUnderAProfileIsReportedWithIt() {
+        val result = judgeCredentials("/credentials.services")
+        val finding = result.findings.findFirst[service == "ProfiledService"]
+
+        check("a credential under a profile is still a finding", finding !== null, true)
+        check("and the finding names the profile", finding?.profile, "test")
+    }
+
+    /**
+     * A service carrying no credential fact.
+     *
+     * Counted apart from the clean ones, and this is the check that keeps the
+     * result honest: a service that holds no credential and a service whose
+     * configuration was never read are indistinguishable in the models. The
+     * Risk Management server of Lakeside Mutual is the second kind.
+     */
+    private def static void aServiceWithNoCredentialFactIsCountedApart() {
+        val result = judgeCredentials("/credentials.services")
+
+        check("a service with no credential fact is not judged",
+            result.unexamined.contains("UnexaminedService"), true)
+        check("it is not counted as clean",
+            result.referenced.exists[contains("UnexaminedService")], false)
+        check("and not as a finding",
+            result.findings.exists[service == "UnexaminedService"], false)
+        check("only that one service is unexamined", result.unexamined.size, 1)
+    }
+
+    /**
+     * Four findings over two services reduce to two causes.
+     *
+     * The cause is the store, not the property and not the service: moving
+     * every database password of a system into a secret store is one piece of
+     * work however many services declare one. Catches grouping by service,
+     * which would make every service its own repair.
+     */
+    private def static void credentialFindingsGroupByTheirStore() {
+        val result = judgeCredentials("/credentials.services")
+
+        check("four findings over the fixture", result.findings.size, 4)
+        check("from two causes", result.byRootCause.size, 2)
+        check("the database credentials are one cause",
+            result.byRootCause.get("credential:database")?.size, 3)
+        check("the API key is the other",
+            result.byRootCause.get("credential:apiKey")?.size, 1)
+        check("three services hold a credential in the repository",
+            result.servicesAffected, 3)
+    }
+
+    /**
+     * The report quotes the property and never a value.
+     *
+     * The hard rule of this fact, checked where it would be broken: the fact
+     * carries no value, so a report cannot print one - and a later field that
+     * did would be caught here rather than after the report was published.
+     */
+    private def static void theReportNamesTheCredentialAndNotItsValue() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.services") as Path
+        ])
+        val report = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new HardcodedSecretsDetector().detect(graph), graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + HardcodedSecretsDetector.SMELL), true)
+        check("it names the refactoring the paper suggests",
+            report.contains("Encrypt Secrets at Rest"), true)
+        check("it names the property", report.contains("spring.datasource.password"), true)
+        check("it says what has to change", report.contains("credential:database"), true)
+        check("and it states that no value is reported",
+            report.contains("names a property and never its value"), true)
+    }
+
+    /**
+     * Both detectors read the same graph, and neither disturbs the other.
+     *
+     * Catches a report that drops one smell's section when the other has
+     * nothing, and a detector that reports a service as unjudged because the
+     * facts it reads are the other one's.
+     */
+    private def static void bothSmellsAreJudgedFromOneGraph() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.services") as Path
+        ])
+        val channels = new NonSecuredCommunicationDetector().detect(graph)
+        val credentials = new HardcodedSecretsDetector().detect(graph)
+
+        check("no channel of the credential fixture is a §3.7 finding",
+            channels.findings.size, 0)
+        check("every one of its services carries no channel fact",
+            channels.unjudged.size, 6)
+        check("while the credential detection judges every fact of the five services that carry one",
+            credentials.findings.size + credentials.referenced.size
+                + credentials.undecided.size, 6)
+        check("and counts the sixth service as unexamined",
+            credentials.unexamined.size, 1)
+        check("a report of a channel-only run still omits the credential section",
+            new SmellReport().write(channels, graph)
+                .contains(HardcodedSecretsDetector.SMELL), false)
+    }
+
+    private def static CredentialResult judgeCredentials(String fixture) {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + fixture) as Path
+        ])
+        return new HardcodedSecretsDetector().detect(graph)
     }
 
     private def static void check(String what, Object actual, Object expected) {

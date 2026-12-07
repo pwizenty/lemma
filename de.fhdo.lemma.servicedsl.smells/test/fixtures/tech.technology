@@ -40,5 +40,13 @@ technology smellTech {
             string credentialsConfigured;
             string transportSecurity;
         }
+
+        aspect ConfiguredCredential for microservices {
+            string property;
+            string kind;
+            string valueForm;
+            string placeholder;
+            string profile;
+        }
     }
 }

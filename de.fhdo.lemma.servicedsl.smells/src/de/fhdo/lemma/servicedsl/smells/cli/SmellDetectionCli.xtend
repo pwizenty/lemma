@@ -3,7 +3,9 @@ package de.fhdo.lemma.servicedsl.smells.cli
 import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
+import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
+import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import java.nio.charset.StandardCharsets
@@ -88,6 +90,9 @@ class SmellDetectionCli {
 
         val graph = new ServiceModelReader().read(models)
         val result = new NonSecuredCommunicationDetector().detect(graph)
+        // The second smell, judged from the same graph in the same run: both
+        // read facts the same models carry, and a reader wants one report.
+        val credentials = new HardcodedSecretsDetector().detect(graph)
 
         // What the deployment holds beside the judged services. Optional
         // because the detection does not need it to judge anything - it needs
@@ -100,12 +105,12 @@ class SmellDetectionCli {
         }
 
         if (reportFile !== null) {
-            val report = new SmellReport().write(result, graph, unmodelled)
+            val report = new SmellReport().write(result, credentials, graph, unmodelled)
             Files.write(Paths.get(reportFile), report.getBytes(StandardCharsets.UTF_8))
             println('''Report written to «reportFile».''')
         }
         if (!quiet) {
-            print(summary(result, models.size))
+            print(summary(result, credentials, models.size))
             if (!unmodelled.empty) {
                 println('''
                 «unmodelled.size» deployment node(s) deploy no reconstructed microservice, so no channel of theirs was judged:''')
@@ -116,7 +121,7 @@ class SmellDetectionCli {
         if (graph.empty) {
             System.exit(EXIT_NOTHING_READ)
         }
-        if (!result.findings.empty) {
+        if (!result.findings.empty || !credentials.findings.empty) {
             System.exit(EXIT_FINDINGS)
         }
     }
@@ -151,18 +156,31 @@ class SmellDetectionCli {
      * What a reader needs on the terminal: the findings, and how much was not
      * decided.
      */
-    private def static String summary(DetectionResult result, int models) {
+    private def static String summary(DetectionResult result,
+        CredentialResult credentials, int models) {
         return '''
+        «models» model(s) read.
+
         «NonSecuredCommunicationDetector.SMELL»
         «NonSecuredCommunicationDetector.REFERENCE»
 
-        «models» model(s) read.
         «result.findings.size» finding(s), «result.secured.size» channel(s) judged protected, «
             result.notMutual.size» encrypted but not mutually authenticated, «
             result.undecided.size» not decidable from the models.
         «FOR finding : result.findings»
             «finding.caller» -> «finding.callee» («finding.channel»)
                 «finding.reason»
+        «ENDFOR»
+
+        «HardcodedSecretsDetector.SMELL»
+        «HardcodedSecretsDetector.REFERENCE»
+
+        «credentials.findings.size» finding(s) in «credentials.servicesAffected» service(s), «
+            credentials.referenced.size» referenced from the environment, «
+            credentials.undecided.size» not decidable, «
+            credentials.unexamined.size» service(s) with no credential fact.
+        «FOR finding : credentials.findings»
+            «finding.service»: «finding.property» («finding.kind»)
         «ENDFOR»
         «IF !result.undecided.empty»
 
@@ -184,6 +202,11 @@ class SmellDetectionCli {
     private def static String usage() {
         return '''
         Detect security smells in LEMMA service models.
+
+        Two smells of Ponce et al. (2022) are judged in one run:
+        §3.7 Non-Secured Service-to-Service Communications, from the
+        channel facts, and §3.6 Hardcoded secrets, from the credential
+        facts. Both read the same models.
 
         Usage:
           SmellDetectionCli <model-or-folder>… [options]

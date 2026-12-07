@@ -23,8 +23,9 @@ import org.eclipse.ui.ide.IDE
  * microservices declared in two files, so there is no one line to put a marker
  * on - and the evidence is worth more than a squiggle.
  *
- * A thin shell around [[NonSecuredCommunicationDetector]], which needs no
- * Eclipse and is therefore checked without one.
+ * A thin shell around [[NonSecuredCommunicationDetector]] and
+ * [[HardcodedSecretsDetector]], neither of which needs Eclipse, so both are
+ * checked without one.
  *
  * @author <a href="mailto:philip.wizenty@fh-dortmund.de">Philip Wizenty</a>
  */
@@ -54,15 +55,16 @@ class DetectSmellsHandler extends AbstractHandler {
             val graph = new ServiceModelReader().read(
                 files.map[java.nio.file.Path.of(location.toFile.absolutePath)].toList)
             val result = new NonSecuredCommunicationDetector().detect(graph)
+            val credentials = new HardcodedSecretsDetector().detect(graph)
 
-            val report = new SmellReport().write(result, graph)
+            val report = new SmellReport().write(result, credentials, graph, emptyList)
             val target = java.nio.file.Path.of(files.head.location.toFile.parent,
                 '''«baseName(files.head.name)»«REPORT_SUFFIX».«REPORT_EXTENSION»'''.toString)
             Files.write(target, report.getBytes(StandardCharsets.UTF_8))
 
             val written = refresh(files.head, target.fileName.toString)
             written.open
-            report(shell, result, target.fileName.toString)
+            report(shell, result, credentials, target.fileName.toString)
         } catch (Exception exception) {
             MessageDialog.openError(shell, TITLE,
                 '''Nothing was detected: «exception.message»''')
@@ -100,18 +102,21 @@ class DetectSmellsHandler extends AbstractHandler {
      * reader has to be able to tell a system that does not smell from one
      * whose facts were not reconstructed.
      */
-    private def void report(
-        org.eclipse.swt.widgets.Shell shell, DetectionResult result, String file) {
+    private def void report(org.eclipse.swt.widgets.Shell shell, DetectionResult result,
+        CredentialResult credentials, String file) {
         val summary = '''
             «result.findings.size» finding(s) of «NonSecuredCommunicationDetector.SMELL».
+            «credentials.findings.size» finding(s) of «HardcodedSecretsDetector.SMELL».
 
             «result.secured.size» channel(s) judged protected.
             «result.undecided.size» channel(s) could not be judged from the facts in the models.
+            «credentials.referenced.size» credential(s) referenced from the environment rather than stated.
+            «credentials.unexamined.size» service(s) carry no credential fact at all.
 
             Written to «file».
         '''.toString
 
-        if (result.findings.empty && result.undecided.empty) {
+        if (result.findings.empty && result.undecided.empty && credentials.findings.empty) {
             MessageDialog.openInformation(shell, TITLE, summary)
         } else {
             MessageDialog.openWarning(shell, TITLE, summary)
