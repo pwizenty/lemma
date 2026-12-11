@@ -170,6 +170,9 @@ git -C <system> worktree remove --force /tmp/proposal
 Write `request.md` yourself: name the smell, the root cause, the findings it
 covers, the evidence as the models state it, and what is **out of scope**. Tell
 it to use the skill `lemma-smell-refactoring:resolve-non-secured-communication`.
+For a §3.6 finding the skill is
+`lemma-smell-refactoring:resolve-hardcoded-secrets`, and the request names a
+`credential:<kind>` cause instead of a channel.
 
 Two traps worth knowing before you read `result.json`:
 

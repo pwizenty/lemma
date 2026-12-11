@@ -31,6 +31,7 @@ import org.eclipse.xtend.lib.annotations.Accessors
  * |---|---|
  * | ``literal`` | a finding |
  * | ``placeholder`` | judged clean - resolving it is the deployment's business |
+ * | ``placeholder`` with ``hasDefault = true`` | a finding: ``${DB_PASSWORD:sa}`` is ``sa`` for whoever does not set the name |
  * | ``empty`` | **not decidable**: a password with no value is a real default on one store and injected on another |
  * | no such aspect on a service | **not looked at**, counted apart |
  *
@@ -60,6 +61,7 @@ class HardcodedSecretsDetector {
     static val KIND = "kind"
     static val VALUE_FORM = "valueForm"
     static val PLACEHOLDER = "placeholder"
+    static val HAS_DEFAULT = "hasDefault"
     static val PROFILE = "profile"
 
     public static val LITERAL = "literal"
@@ -118,8 +120,23 @@ class HardcodedSecretsDetector {
         switch (form.toLowerCase) {
             case PLACEHOLDER_FORM: {
                 val reference = aspect.valueOf(PLACEHOLDER)
-                result.referenced.add(
-                    '''«service.name»: «property»«where» references «reference ?: "a name the model does not state"»''')
+                if (aspect.valueOf(HAS_DEFAULT) == "true") {
+                    // A placeholder with a default is the credential in the
+                    // repository under a form that reads as referenced: whoever
+                    // runs the system without setting the name gets the default.
+                    val cause = RootCause.ofCredential(kind)
+                    val finding = new CredentialFinding(service.name, property, kind)
+                    finding.profile = aspect.valueOf(PROFILE)
+                    finding.reason =
+                        '''its placeholder carries a default stated in the repository, so whoever runs the system without setting «reference ?: "the referenced name"» holds the «kind» credential'''.toString
+                    finding.rootCauseId = cause.id
+                    finding.rootCauseLabel = cause.label
+                    finding.evidence.add(aspect.written)
+                    result.add(finding)
+                } else {
+                    result.referenced.add(
+                        '''«service.name»: «property»«where» references «reference ?: "a name the model does not state"»''')
+                }
             }
             case EMPTY:
                 result.undecided.add(

@@ -77,6 +77,7 @@ class SmellDetectionTest {
         applyingStagesOnlyThePatchsFiles
         aLiteralCredentialIsTheSmell
         aReferencedCredentialIsNotTheSmell
+        aReferencedCredentialWithADefaultIsTheSmell
         anEmptyCredentialIsNotDecidable
         aCredentialUnderAProfileIsReportedWithIt
         aServiceWithNoCredentialFactIsCountedApart
@@ -442,6 +443,29 @@ class SmellDetectionTest {
     }
 
     /**
+     * A placeholder that states a default.
+     *
+     * ``${ACTIVEMQ_PASSWORD:secret}`` reads as referenced and is ``secret``
+     * for whoever runs the system without setting the name, so the credential
+     * is in the repository after all. Catches a rule that judges every
+     * placeholder clean - and the fact carries no default, so the check can
+     * only ask that one exists.
+     */
+    private def static void aReferencedCredentialWithADefaultIsTheSmell() {
+        val result = judgeCredentials("/credentials.services")
+        val finding = result.findings.findFirst[service == "DefaultedService"]
+
+        check("a placeholder with a default is a finding", finding !== null, true)
+        check("the reason says why", finding?.reason?.contains("carries a default"), true)
+        check("and names what the placeholder references",
+            finding?.reason?.contains("ACTIVEMQ_PASSWORD"), true)
+        check("it is not reported as referenced as well",
+            result.referenced.exists[contains("DefaultedService")], false)
+        check("its cause is the store, as for a literal",
+            finding?.rootCauseId, "credential:broker")
+    }
+
+    /**
      * A credential-shaped property with no value at all.
      *
      * Neither a finding nor clean: an empty password is a real default on some
@@ -506,14 +530,16 @@ class SmellDetectionTest {
     private def static void credentialFindingsGroupByTheirStore() {
         val result = judgeCredentials("/credentials.services")
 
-        check("four findings over the fixture", result.findings.size, 4)
-        check("from two causes", result.byRootCause.size, 2)
+        check("five findings over the fixture", result.findings.size, 5)
+        check("from three causes", result.byRootCause.size, 3)
         check("the database credentials are one cause",
             result.byRootCause.get("credential:database")?.size, 3)
         check("the API key is the other",
             result.byRootCause.get("credential:apiKey")?.size, 1)
-        check("three services hold a credential in the repository",
-            result.servicesAffected, 3)
+        check("the defaulted broker credential is the third",
+            result.byRootCause.get("credential:broker")?.size, 1)
+        check("four services hold a credential in the repository",
+            result.servicesAffected, 4)
     }
 
     /**
@@ -558,11 +584,11 @@ class SmellDetectionTest {
         check("no channel of the credential fixture is a §3.7 finding",
             channels.findings.size, 0)
         check("every one of its services carries no channel fact",
-            channels.unjudged.size, 6)
-        check("while the credential detection judges every fact of the five services that carry one",
+            channels.unjudged.size, 7)
+        check("while the credential detection judges every fact of the six services that carry one",
             credentials.findings.size + credentials.referenced.size
-                + credentials.undecided.size, 6)
-        check("and counts the sixth service as unexamined",
+                + credentials.undecided.size, 7)
+        check("and counts the seventh service as unexamined",
             credentials.unexamined.size, 1)
         check("a report of a channel-only run still omits the credential section",
             new SmellReport().write(channels, graph)

@@ -351,6 +351,7 @@ technology javaWithSpring {
             string kind;
             string valueForm;
             string placeholder;
+            string hasDefault;
             string profile;
         }
 

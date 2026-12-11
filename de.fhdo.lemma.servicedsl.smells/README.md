@@ -77,6 +77,7 @@ name:
 |---|---|
 | `literal` | a **finding** - the value is in the repository |
 | `placeholder` | judged clean; what the deployment puts behind the name is one level out |
+| `placeholder` with `hasDefault = true` | a **finding** - `${DB_PASSWORD:sa}` is `sa` for whoever does not set the name, so the credential is in the repository under a form that reads as referenced |
 | `empty` | **not decidable** - an empty password is a store's default on one system and injected on another |
 | no such aspect on a service | **not looked at**, counted apart from the clean ones |
 
