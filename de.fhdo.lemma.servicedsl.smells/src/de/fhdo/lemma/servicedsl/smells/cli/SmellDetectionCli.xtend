@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.cli
 
+import de.fhdo.lemma.operationdsl.diagram.OperationGraph
 import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
@@ -77,8 +78,15 @@ class SmellDetectionCli {
                 }
                 case QUIET_OPTION:
                     quiet = true
-                default:
+                default: {
                     models.addAll(modelsAt(args.get(index), SERVICES_EXTENSION))
+                    // A folder given for the service models may hold the
+                    // operation model beside them, as the reconstruction
+                    // writes both; a file given is a service model only.
+                    if (Files.isDirectory(Paths.get(args.get(index)))) {
+                        deploymentModels.addAll(modelsAt(args.get(index), OPERATION_EXTENSION))
+                    }
+                }
             }
             index++
         }
@@ -90,19 +98,18 @@ class SmellDetectionCli {
 
         val graph = new ServiceModelReader().read(models)
         val result = new NonSecuredCommunicationDetector().detect(graph)
-        // The second smell, judged from the same graph in the same run: both
-        // read facts the same models carry, and a reader wants one report.
-        val credentials = new HardcodedSecretsDetector().detect(graph)
 
-        // What the deployment holds beside the judged services. Optional
-        // because the detection does not need it to judge anything - it needs
-        // it to say where its view ends, and an operation model is not always
-        // reconstructed.
+        // The deployment: the input of the second smell, whose facts sit on
+        // the nodes, and what says where the first smell's view ends. An
+        // operation model is not always reconstructed, and a run without one
+        // judges no credential and says so in the report.
+        var OperationGraph deployment = null
         var List<String> unmodelled = emptyList
         if (!deploymentModels.empty) {
-            val deployment = new OperationModelReader().read(deploymentModels)
+            deployment = new OperationModelReader().read(deploymentModels)
             unmodelled = DeploymentCoverage.potentialUnmodelledClients(deployment, graph)
         }
+        val credentials = new HardcodedSecretsDetector().detect(deployment)
 
         if (reportFile !== null) {
             val report = new SmellReport().write(result, credentials, graph, unmodelled)
@@ -175,13 +182,18 @@ class SmellDetectionCli {
         «HardcodedSecretsDetector.SMELL»
         «HardcodedSecretsDetector.REFERENCE»
 
-        «credentials.findings.size» finding(s) in «credentials.servicesAffected» service(s), «
+        «credentials.findings.size» finding(s) on «credentials.nodesAffected» node(s), «
             credentials.referenced.size» referenced from the environment, «
             credentials.undecided.size» not decidable, «
-            credentials.unexamined.size» service(s) with no credential fact.
+            credentials.unexamined.size» node(s) with no credential fact.
         «FOR finding : credentials.findings»
-            «finding.service»: «finding.property» («finding.kind»)
+            «finding.node»: «finding.property» («finding.kind»)
         «ENDFOR»
+        «IF !credentials.problems.empty»
+            «FOR problem : credentials.problems»
+                «problem»
+            «ENDFOR»
+        «ENDIF»
         «IF !result.undecided.empty»
 
             Not decidable:
@@ -201,7 +213,7 @@ class SmellDetectionCli {
 
     private def static String usage() {
         return '''
-        Detect security smells in LEMMA service models.
+        Detect security smells in LEMMA service and operation models.
 
         Two smells of Ponce et al. (2022) are judged in one run:
         §3.7 Non-Secured Service-to-Service Communications, from the

@@ -320,41 +320,6 @@ technology javaWithSpring {
             string transportSecurity;
         }
 
-        // One credential-shaped configuration property of a service, and
-        // whether its value is in the repository or referenced from the
-        // environment.
-        //
-        // The smell is Hardcoded secrets, §3.6 of Ponce et al. (2022): a
-        // credential anyone who can read the repository can use. valueForm is
-        // the field the whole smell turns on - spring.datasource.password = sa
-        // and spring.datasource.password = ${DB_PASSWORD} are the same property
-        // under the same name, and only the first one is the finding. empty is
-        // neither: a password with no value is a real default on one store and
-        // injected on another.
-        //
-        // The value is deliberately absent, as credentialsConfigured above
-        // carries no credential: a generated model that repeated the password
-        // would publish it into one more place and make the smell worse.
-        // placeholder names what the value is expected to come from, which is
-        // architecture information rather than a secret.
-        //
-        // kind - database, broker, apiKey, token, keyStore or unclassified -
-        // is what a report groups by, because the refactoring acts per store:
-        // moving every spring.datasource.password of a system into a secret
-        // store is one piece of work however many services declare one.
-        //
-        // Not <singleval>: four of Lakeside Mutual's services declare more than
-        // one credential, and checkUniqueAspects of the Service DSL would make
-        // the second one unrepresentable.
-        aspect ConfiguredCredential for microservices {
-            string property;
-            string kind;
-            string valueForm;
-            string placeholder;
-            string hasDefault;
-            string profile;
-        }
-
         aspect Table<singleval> for types {
             string name;
         }

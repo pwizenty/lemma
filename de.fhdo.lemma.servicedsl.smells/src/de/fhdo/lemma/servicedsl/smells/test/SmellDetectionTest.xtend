@@ -4,6 +4,7 @@ import de.fhdo.lemma.operationdsl.diagram.ArtifactInfo
 import de.fhdo.lemma.operationdsl.diagram.NodeInfo
 import de.fhdo.lemma.operationdsl.diagram.NodeKind
 import de.fhdo.lemma.operationdsl.diagram.OperationGraph
+import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
@@ -411,16 +412,16 @@ class SmellDetectionTest {
      * ``sa`` or ``${DB_PASSWORD}``, and only the first is the smell.
      */
     private def static void aLiteralCredentialIsTheSmell() {
-        val result = judgeCredentials("/credentials.services")
+        val result = judgeCredentials("/credentials.operation")
         val finding = result.findings.findFirst[
-            service == "LiteralService" && property == "spring.datasource.password"]
+            node == "LiteralContainer" && property == "spring.datasource.password"]
 
         check("a credential stated in the repository is a finding", finding !== null, true)
         check("the finding names the kind of store", finding?.kind, "database")
         check("and says why it is one",
             finding?.reason?.contains("stated in the repository"), true)
         check("two kinds on one service are two findings",
-            result.findings.filter[service == "LiteralService"].size, 2)
+            result.findings.filter[node == "LiteralContainer"].size, 2)
     }
 
     /**
@@ -432,12 +433,12 @@ class SmellDetectionTest {
      * is a fixture.
      */
     private def static void aReferencedCredentialIsNotTheSmell() {
-        val result = judgeCredentials("/credentials.services")
+        val result = judgeCredentials("/credentials.operation")
 
         check("a referenced credential is no finding",
-            result.findings.exists[service == "InjectedService"], false)
+            result.findings.exists[node == "InjectedContainer"], false)
         check("it is reported as referenced instead",
-            result.referenced.exists[contains("InjectedService")], true)
+            result.referenced.exists[contains("InjectedContainer")], true)
         check("and the report names what it references",
             result.referenced.exists[contains("DB_PASSWORD")], true)
     }
@@ -452,15 +453,15 @@ class SmellDetectionTest {
      * only ask that one exists.
      */
     private def static void aReferencedCredentialWithADefaultIsTheSmell() {
-        val result = judgeCredentials("/credentials.services")
-        val finding = result.findings.findFirst[service == "DefaultedService"]
+        val result = judgeCredentials("/credentials.operation")
+        val finding = result.findings.findFirst[node == "DefaultedContainer"]
 
         check("a placeholder with a default is a finding", finding !== null, true)
         check("the reason says why", finding?.reason?.contains("carries a default"), true)
         check("and names what the placeholder references",
             finding?.reason?.contains("ACTIVEMQ_PASSWORD"), true)
         check("it is not reported as referenced as well",
-            result.referenced.exists[contains("DefaultedService")], false)
+            result.referenced.exists[contains("DefaultedContainer")], false)
         check("its cause is the store, as for a literal",
             finding?.rootCauseId, "credential:broker")
     }
@@ -473,14 +474,14 @@ class SmellDetectionTest {
      * outcomes, which would have to call this one of them.
      */
     private def static void anEmptyCredentialIsNotDecidable() {
-        val result = judgeCredentials("/credentials.services")
+        val result = judgeCredentials("/credentials.operation")
 
         check("an empty credential is no finding",
-            result.findings.exists[service == "EmptyService"], false)
+            result.findings.exists[node == "EmptyContainer"], false)
         check("and not clean either",
-            result.referenced.exists[contains("EmptyService")], false)
+            result.referenced.exists[contains("EmptyContainer")], false)
         check("it is undecided, with the reason",
-            result.undecided.exists[contains("EmptyService") && contains("no value at all")],
+            result.undecided.exists[contains("EmptyContainer") && contains("no value at all")],
             true)
     }
 
@@ -492,8 +493,8 @@ class SmellDetectionTest {
      * guards anything is the reader's judgement, so the profile is named.
      */
     private def static void aCredentialUnderAProfileIsReportedWithIt() {
-        val result = judgeCredentials("/credentials.services")
-        val finding = result.findings.findFirst[service == "ProfiledService"]
+        val result = judgeCredentials("/credentials.operation")
+        val finding = result.findings.findFirst[node == "ProfiledContainer"]
 
         check("a credential under a profile is still a finding", finding !== null, true)
         check("and the finding names the profile", finding?.profile, "test")
@@ -508,15 +509,23 @@ class SmellDetectionTest {
      * Risk Management server of Lakeside Mutual is the second kind.
      */
     private def static void aServiceWithNoCredentialFactIsCountedApart() {
-        val result = judgeCredentials("/credentials.services")
+        val result = judgeCredentials("/credentials.operation")
 
         check("a service with no credential fact is not judged",
-            result.unexamined.contains("UnexaminedService"), true)
+            result.unexamined.exists[startsWith("UnexaminedContainer")], true)
         check("it is not counted as clean",
-            result.referenced.exists[contains("UnexaminedService")], false)
+            result.referenced.exists[contains("UnexaminedContainer")], false)
         check("and not as a finding",
-            result.findings.exists[service == "UnexaminedService"], false)
-        check("only that one service is unexamined", result.unexamined.size, 1)
+            result.findings.exists[node == "UnexaminedContainer"], false)
+        check("the infrastructure node is the other one, its configuration being its own",
+            result.unexamined.exists[startsWith("Broker") && contains("infrastructure")], true)
+        check("and those are all of them", result.unexamined.size, 2)
+
+        val nothing = new HardcodedSecretsDetector().detect(null)
+        check("a run without an operation model judges no credential",
+            nothing.findings.size + nothing.referenced.size + nothing.undecided.size, 0)
+        check("and says so rather than reading as clean",
+            nothing.problems.exists[contains("No operation model")], true)
     }
 
     /**
@@ -528,7 +537,7 @@ class SmellDetectionTest {
      * which would make every service its own repair.
      */
     private def static void credentialFindingsGroupByTheirStore() {
-        val result = judgeCredentials("/credentials.services")
+        val result = judgeCredentials("/credentials.operation")
 
         check("five findings over the fixture", result.findings.size, 5)
         check("from three causes", result.byRootCause.size, 3)
@@ -538,8 +547,8 @@ class SmellDetectionTest {
             result.byRootCause.get("credential:apiKey")?.size, 1)
         check("the defaulted broker credential is the third",
             result.byRootCause.get("credential:broker")?.size, 1)
-        check("four services hold a credential in the repository",
-            result.servicesAffected, 4)
+        check("four nodes ship a credential stated in the repository",
+            result.nodesAffected, 4)
     }
 
     /**
@@ -553,9 +562,12 @@ class SmellDetectionTest {
         val graph = new ServiceModelReader().read(#[
             Paths.get(FIXTURES + "/credentials.services") as Path
         ])
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.operation") as Path
+        ])
         val report = new SmellReport().write(
             new NonSecuredCommunicationDetector().detect(graph),
-            new HardcodedSecretsDetector().detect(graph), graph, emptyList)
+            new HardcodedSecretsDetector().detect(deployment), graph, emptyList)
 
         check("the report has a section for the smell",
             report.contains("## " + HardcodedSecretsDetector.SMELL), true)
@@ -568,38 +580,43 @@ class SmellDetectionTest {
     }
 
     /**
-     * Both detectors read the same graph, and neither disturbs the other.
+     * The two detectors read the two models of one system, and neither
+     * disturbs the other.
      *
      * Catches a report that drops one smell's section when the other has
      * nothing, and a detector that reports a service as unjudged because the
-     * facts it reads are the other one's.
+     * facts it reads are the other one's - the channel facts sit on the
+     * services, the credential facts on the nodes that deploy them.
      */
     private def static void bothSmellsAreJudgedFromOneGraph() {
         val graph = new ServiceModelReader().read(#[
             Paths.get(FIXTURES + "/credentials.services") as Path
         ])
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.operation") as Path
+        ])
         val channels = new NonSecuredCommunicationDetector().detect(graph)
-        val credentials = new HardcodedSecretsDetector().detect(graph)
+        val credentials = new HardcodedSecretsDetector().detect(deployment)
 
         check("no channel of the credential fixture is a §3.7 finding",
             channels.findings.size, 0)
         check("every one of its services carries no channel fact",
             channels.unjudged.size, 7)
-        check("while the credential detection judges every fact of the six services that carry one",
+        check("while the credential detection judges every fact of the six nodes that carry one",
             credentials.findings.size + credentials.referenced.size
                 + credentials.undecided.size, 7)
-        check("and counts the seventh service as unexamined",
-            credentials.unexamined.size, 1)
+        check("and counts the seventh container and the infrastructure node as unexamined",
+            credentials.unexamined.size, 2)
         check("a report of a channel-only run still omits the credential section",
             new SmellReport().write(channels, graph)
                 .contains(HardcodedSecretsDetector.SMELL), false)
     }
 
     private def static CredentialResult judgeCredentials(String fixture) {
-        val graph = new ServiceModelReader().read(#[
+        val deployment = new OperationModelReader().read(#[
             Paths.get(FIXTURES + fixture) as Path
         ])
-        return new HardcodedSecretsDetector().detect(graph)
+        return new HardcodedSecretsDetector().detect(deployment)
     }
 
     private def static void check(String what, Object actual, Object expected) {

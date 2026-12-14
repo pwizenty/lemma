@@ -9,8 +9,6 @@ import microservices from "CustomerCore.services" as CustomerCore
 @javaWithSpring::_aspects.ServiceCallEndpoint(target = "CustomerCore", verb = "GetMapping", path = "/customers/{ids}", method = "getCustomer")
 @javaWithSpring::_aspects.ServiceCommunicationTransport(transport = "plaintext")
 @javaWithSpring::_aspects.ServerEndpoint(connector = "server", port = "8100", ^protocol = "http", tlsEnabled = false)
-@javaWithSpring::_aspects.ConfiguredCredential(property = "apikey.value", kind = "apiKey", valueForm = "literal")
-@javaWithSpring::_aspects.ConfiguredCredential(property = "spring.datasource.password", kind = "database", valueForm = "literal")
 public functional microservice com.lakesidemutual.customermanagement.CustomerManagement {
     required operations {
         CustomerCore::com.lakesidemutual.customercore.CustomerCore.CustomerInformationHolder.getCustomer,

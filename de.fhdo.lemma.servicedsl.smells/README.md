@@ -13,8 +13,8 @@ lands beside the first of them and opens.
 Findings                            11
 Channels judged protected            0
 Channels that could not be judged    0
-Credentials kept in the repository  10
-Services with no credential fact     1
+Credentials kept in the repository  12
+Nodes with no credential fact        3
 
 ### CustomerManagement → CustomerCore
 - Channel: call to CustomerCore
@@ -70,8 +70,12 @@ which is what additionally mitigates §3.8 Unauthenticated traffic.
 ## What the credential rule decides
 
 §3.6 is a credential kept in plain form in the configuration or the repository
-instead of in a secret store. One field decides it, and it is not the property's
-name:
+instead of in a secret store. Its facts sit on the **nodes of the operation
+model** - the configuration file is what a container ships, and the secret
+store the refactoring moves a value into is a deployment concern - so this rule
+reads the deployment (`--deployment`, or the operation model beside the
+selected service models), and a run without one judges no credential and says
+so. One field decides it, and it is not the property's name:
 
 | `valueForm` of a `ConfiguredCredential` | Outcome |
 |---|---|
@@ -79,7 +83,7 @@ name:
 | `placeholder` | judged clean; what the deployment puts behind the name is one level out |
 | `placeholder` with `hasDefault = true` | a **finding** - `${DB_PASSWORD:sa}` is `sa` for whoever does not set the name, so the credential is in the repository under a form that reads as referenced |
 | `empty` | **not decidable** - an empty password is a store's default on one system and injected on another |
-| no such aspect on a service | **not looked at**, counted apart from the clean ones |
+| no such aspect on a node | **not looked at**, counted apart from the clean ones; an infrastructure node is always this |
 
 `spring.datasource.password = sa` and
 `spring.datasource.password = ${DB_PASSWORD}` are the same property under the
@@ -125,16 +129,25 @@ secured it, which is a difference no gate could see while the detector could
 not either.
 
 ```
-10 credentials in 4 services, every one stated in the repository, over 3 causes
-   database   spring.datasource.password   CustomerCore, CustomerManagement,
-                                           CustomerSelfService, PolicyManagement
-   apiKey     apikey.validkeys             CustomerCore
-              apikey.value                 CustomerManagement, CustomerSelfService,
-                                           PolicyManagement
-   broker     spring.activemq.password     CustomerSelfService, PolicyManagement
+12 credentials on 5 nodes, every one stated in the repository, over 3 causes
+   database   spring.datasource.password   AppContainer, CustomerCoreContainer,
+                                           CustomerManagementBackendContainer,
+                                           CustomerSelfServiceBackendContainer,
+                                           PolicyManagementBackendContainer
+   apiKey     apikey.validkeys             AppContainer, CustomerCoreContainer
+              apikey.value                 the three other backends
+   broker     spring.activemq.password     CustomerSelfServiceBackendContainer,
+                                           PolicyManagementBackendContainer
                                            ─────
-   0 referenced from the environment, 0 undecided, 1 service with no credential fact
+   0 referenced from the environment, 0 undecided, 3 nodes with no credential fact
 ```
+
+Twelve rather than ten, because the compose file builds the Customer Core
+twice - `customer-core` and the NGINX demonstration's `app` - and each
+container ships the configuration. A credential is counted once per node that
+ships it; the causes stay three. The three nodes with no fact are the Risk
+Management server's container, whose `config.json` the reader does not open,
+and the two infrastructure nodes, whose configuration is their own.
 
 The service with no credential fact is **RiskManagement**, and it is the
 clearest case for why that is counted apart rather than called clean: it *is*

@@ -66,7 +66,7 @@ class SmellReport {
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
             «IF judgedCredentials»
 
-            Two smells are judged. *Findings* below counts §3.7, one per channel; the credential rows count §3.6, one per property.
+            Two smells are judged. *Findings* below counts §3.7, one per channel, from the service models; the credential rows count §3.6, one per property and node, from the operation model.
             «ENDIF»
 
             | | |
@@ -81,7 +81,7 @@ class SmellReport {
                 | Credentials kept in the repository | «credentials.findings.size» |
                 | Credentials referenced from the environment | «credentials.referenced.size» |
                 | Credentials that could not be judged | «credentials.undecided.size» |
-                | Services with no credential fact | «credentials.unexamined.size» |
+                | Nodes with no credential fact | «credentials.unexamined.size» |
             «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
@@ -172,15 +172,15 @@ class SmellReport {
                 Every entry below names a property and never its value. The reconstruction carries no value: a report that quoted the password would publish it into one more place than the repository already does.
 
                 «IF credentials.findings.empty»
-                    No finding.«IF !credentials.undecided.empty» «credentials.undecided.size» credential(s) below could not be judged.«ENDIF»«IF !credentials.unexamined.empty» «credentials.unexamined.size» service(s) carry no credential fact at all, so nothing was judged for them.«ENDIF»
+                    No finding.«IF !credentials.undecided.empty» «credentials.undecided.size» credential(s) below could not be judged.«ENDIF»«IF !credentials.unexamined.empty» «credentials.unexamined.size» node(s) carry no credential fact at all, so nothing was judged for them.«ENDIF»
 
                 «ELSE»
-                    «credentials.findings.size» credential(s) in «credentials.servicesAffected» service(s) are stated in the repository.
+                    «credentials.findings.size» credential(s) shipped by «credentials.nodesAffected» node(s) are stated in the repository. A credential is counted once per node that ships it: two containers built from one service carry it twice.
 
-                    | Service | Property | Kind | Profile |
+                    | Node | Property | Kind | Profile |
                     |---|---|---|---|
                     «FOR finding : credentials.findings»
-                        | «finding.service» | `«finding.property»` | «finding.kind» | «finding.profile ?: "-"» |
+                        | «finding.node» | `«finding.property»` | «finding.kind» | «finding.profile ?: "-"» |
                     «ENDFOR»
 
                     ### What has to change
@@ -188,14 +188,14 @@ class SmellReport {
                     «credentials.findings.size» finding(s) come from «credentials.byRootCause.size» cause(s). A cause is one store: moving every database password of a system into a secret store is one piece of work however many services declare one.
 
                     «FOR cause : credentials.byRootCause.entrySet»
-                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - «cause.value.size» finding(s) in «cause.value.map[service].toSet.size» service(s)
+                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - «cause.value.size» finding(s) on «cause.value.map[node].toSet.size» node(s)
                     «ENDFOR»
 
                     ### Evidence, as the models state it
 
                     «FOR finding : credentials.findings»
                         «FOR item : finding.evidence»
-                            - **«finding.service»** — `«item»`
+                            - **«finding.node»** — `«item»`
                         «ENDFOR»
                     «ENDFOR»
 
@@ -221,7 +221,7 @@ class SmellReport {
                 «IF !credentials.unexamined.empty»
                     ### No credential fact at all
 
-                    These services carry no `ConfiguredCredential`. That is not a statement that they hold no credential: a service whose configuration was never read looks exactly the same in the models.
+                    These nodes of the deployment carry no `ConfiguredCredential`. That is not a statement that they ship no credential: a node whose configuration was never read looks exactly the same in the models, and an infrastructure node's configuration is never read.
 
                     «FOR entry : credentials.unexamined»
                         - «entry»

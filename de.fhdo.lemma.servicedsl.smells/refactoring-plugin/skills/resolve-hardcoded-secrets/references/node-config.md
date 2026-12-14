@@ -67,7 +67,7 @@ risk-management-server:
 
 ## What the reconstruction will show
 
-Nothing new for this service - it still carries no `ConfiguredCredential`,
-and the report still counts it apart. Say in `REFACTORING-NOTES.md` that the
+Nothing new for this service's container - it still carries no
+`ConfiguredCredential`, and the report still counts it apart. Say in `REFACTORING-NOTES.md` that the
 Node consumer was changed and why, because the toolchain cannot confirm it;
 the start gate can: the consumer must still connect and consume.

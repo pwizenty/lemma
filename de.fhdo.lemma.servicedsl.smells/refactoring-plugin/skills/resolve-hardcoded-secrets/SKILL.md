@@ -22,9 +22,10 @@ runs the system without setting the name gets `sa`.
 
 ## What you are given
 
-The finding, and the facts as the reconstructed LEMMA model states them - the
-`ConfiguredCredential` aspect lines. Those name the service, the property, the
-kind of store and the form of the value. They deliberately carry **no file
+The finding, and the facts as the reconstructed LEMMA operation model states
+them - the `ConfiguredCredential` aspect lines on the container that deploys
+the service. Those name the node, what it deploys, the property, the kind of
+store and the form of the value. They deliberately carry **no file
 paths and no values**: locate the configuration yourself from the service
 name, and read the value there.
 

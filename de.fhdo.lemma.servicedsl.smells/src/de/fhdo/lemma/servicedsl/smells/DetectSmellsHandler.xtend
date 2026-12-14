@@ -1,8 +1,11 @@
 package de.fhdo.lemma.servicedsl.smells
 
+import de.fhdo.lemma.operationdsl.diagram.OperationGraph
+import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.List
 import org.eclipse.core.commands.AbstractHandler
 import org.eclipse.core.commands.ExecutionEvent
 import org.eclipse.core.commands.ExecutionException
@@ -31,6 +34,12 @@ import org.eclipse.ui.ide.IDE
  */
 class DetectSmellsHandler extends AbstractHandler {
     static val SERVICES_EXTENSION = "services"
+    static val OPERATION_EXTENSION = "operation"
+    /**
+     * Folder the reconstruction writes the operation model to, beside the
+     * service folder.
+     */
+    static val OPERATION_FOLDER = "operation"
     static val REPORT_SUFFIX = "-smells"
     static val REPORT_EXTENSION = "md"
     static val TITLE = "LEMMA Security Smells"
@@ -55,7 +64,16 @@ class DetectSmellsHandler extends AbstractHandler {
             val graph = new ServiceModelReader().read(
                 files.map[java.nio.file.Path.of(location.toFile.absolutePath)].toList)
             val result = new NonSecuredCommunicationDetector().detect(graph)
-            val credentials = new HardcodedSecretsDetector().detect(graph)
+            // The credential facts sit on the deployment's nodes, in the
+            // operation model the reconstruction writes beside the service
+            // models. Without one, no credential is judged and the report
+            // says so.
+            val operationModels = operationModelsBeside(files)
+            var OperationGraph deployment = null
+            if (!operationModels.empty) {
+                deployment = new OperationModelReader().read(operationModels)
+            }
+            val credentials = new HardcodedSecretsDetector().detect(deployment)
 
             val report = new SmellReport().write(result, credentials, graph, emptyList)
             val target = java.nio.file.Path.of(files.head.location.toFile.parent,
@@ -102,6 +120,25 @@ class DetectSmellsHandler extends AbstractHandler {
      * reader has to be able to tell a system that does not smell from one
      * whose facts were not reconstructed.
      */
+    /**
+     * The operation models next to the selected service models: in the same
+     * folder, and in the operation folder beside it, which is where the
+     * reconstruction writes them.
+     */
+    private def List<java.nio.file.Path> operationModelsBeside(List<IFile> files) {
+        val found = <java.nio.file.Path>newLinkedList
+        val folders = files.map[location.toFile.parentFile].toSet
+        for (folder : folders) {
+            for (candidate : #[folder, new java.io.File(folder.parentFile, OPERATION_FOLDER)]) {
+                val models = candidate.listFiles
+                if (models !== null) {
+                    found.addAll(models.filter[name.endsWith("." + OPERATION_EXTENSION)].map[toPath])
+                }
+            }
+        }
+        return found
+    }
+
     private def void report(org.eclipse.swt.widgets.Shell shell, DetectionResult result,
         CredentialResult credentials, String file) {
         val summary = '''
@@ -111,7 +148,7 @@ class DetectSmellsHandler extends AbstractHandler {
             «result.secured.size» channel(s) judged protected.
             «result.undecided.size» channel(s) could not be judged from the facts in the models.
             «credentials.referenced.size» credential(s) referenced from the environment rather than stated.
-            «credentials.unexamined.size» service(s) carry no credential fact at all.
+            «credentials.unexamined.size» node(s) of the deployment carry no credential fact at all.
 
             Written to «file».
         '''.toString

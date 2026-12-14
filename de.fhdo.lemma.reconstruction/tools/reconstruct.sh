@@ -24,6 +24,7 @@ WORKSPACE="$(cd "$BUNDLE/.." && pwd)"
 BUILD="$BUNDLE/.headless"
 ECLIPSE="${LEMMA_ECLIPSE:-/Applications/Eclipse DSL.app/Contents/Eclipse}"
 EXTRACTOR="$WORKSPACE/de.fhdo.lemma.servicedsl.extractor"
+OPERATION_EXTRACTOR="$WORKSPACE/de.fhdo.lemma.operationdsl.extractor"
 
 BUILD_SOURCES=1
 ARGS=()
@@ -56,14 +57,18 @@ eclipse_classpath() {
 }
 
 COMPILER_CP="$(eclipse_classpath)"
-WORKSPACE_BINS="$(find "$WORKSPACE" -maxdepth 2 -type d -name bin | tr '\n' ':')"
+# The Eclipse-built bin/ of every bundle except the ones compiled below: the
+# same class twice makes the compiler, and the JVM, take the stale copy.
+WORKSPACE_BINS="$(find "$WORKSPACE" -maxdepth 2 -type d -name bin \
+    | grep -vE "/(de\.fhdo\.lemma\.servicedsl\.extractor|de\.fhdo\.lemma\.operationdsl\.extractor|de\.fhdo\.lemma\.reconstruction)/bin$" \
+    | tr '\n' ':')"
 BUNDLE_LIBS="$(find "$BUNDLE/lib" -name "*.jar" | tr '\n' ':')"
 FULL_CP="$COMPILER_CP$WORKSPACE_BINS$BUNDLE_LIBS"
 
 if [[ "$BUILD_SOURCES" == 1 ]]; then
-    echo "Compiling the Xtend of the extractor and the reconstruction bundle..."
+    echo "Compiling the Xtend of the two extractors and the reconstruction bundle..."
     rm -rf "$BUILD"
-    for project in "$EXTRACTOR" "$BUNDLE"; do
+    for project in "$EXTRACTOR" "$OPERATION_EXTRACTOR" "$BUNDLE"; do
         name="$(basename "$project")"
         # The output has to share a parent with the sources, so it is generated
         # beside them and the classes are moved out afterwards.

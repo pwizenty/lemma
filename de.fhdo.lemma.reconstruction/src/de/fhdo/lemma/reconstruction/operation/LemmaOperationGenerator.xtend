@@ -4,6 +4,8 @@ import de.fhdo.lemma.operation.OperationModel
 import de.fhdo.lemma.data.DataFactory
 import de.fhdo.lemma.operation.Container
 import de.fhdo.lemma.operation.OperationFactory
+import de.fhdo.lemma.reconstruction.domain.MetaData
+import de.fhdo.lemma.reconstruction.util.TechnologyAspects
 import de.fhdo.lemma.service.ImportType
 import de.fhdo.lemma.service.ServiceFactory
 import de.fhdo.lemma.technology.TechnologyFactory
@@ -46,6 +48,14 @@ class LemmaOperationGenerator {
      */
     static val SERVICE_PROPERTIES = "ServiceProperties"
     static val DEPLOYMENT_TECHNOLOGY = "Kubernetes"
+
+    /**
+     * Join points of the operation aspects, as the technology model spells
+     * them: what deployment_base.technology declares for containers is
+     * carried over to a container, and so on.
+     */
+    static val CONTAINERS = "containers"
+    static val INFRASTRUCTURE = "infrastructure"
 
     /**
      * Technology model an infrastructure node is assigned a technology from.
@@ -150,6 +160,7 @@ class LemmaOperationGenerator {
             createOperationEnvironment(reconstructedNode.operationEnvironment)
 
         assignDefaultValues(container, reconstructedNode)
+        assignAspects(container, reconstructedNode, technologyImport, CONTAINERS)
 
         reconstructedNode.deployedServices.forEach[
             val importedMicroservice = OPERATION_FACTORY.createImportedMicroservice
@@ -193,7 +204,87 @@ class LemmaOperationGenerator {
         // springApplicationName and serverPort - so the values the
         // reconstruction reports would refer to properties that do not exist.
 
+        assignAspects(node, reconstructedNode, deploymentImport, INFRASTRUCTURE)
+
         return node
+    }
+
+    /**
+     * Assign the meta-data of a node as operation aspects, the way the service
+     * generator assigns a microservice's: only what the deployment technology
+     * model declares for the node's join point is carried over, because a
+     * reference the model cannot resolve would be worse than a visible gap.
+     * The configuration a node reports under ServiceProperties is not an
+     * aspect and is handled above; the ConfiguredCredential facts of smell
+     * §3.6 of Ponce et al. (2022) arrive here.
+     */
+    private def assignAspects(de.fhdo.lemma.operation.OperationNode node,
+        OperationNode reconstructedNode, de.fhdo.lemma.service.Import technologyImport,
+        String joinPoint) {
+        if (reconstructedNode.metaData.nullOrEmpty) {
+            return
+        }
+
+        reconstructedNode.metaData.forEach[ reconstructedAspect |
+            val declared = TechnologyAspects.declaredAspect(TECHNOLOGY_MODEL,
+                reconstructedAspect.name, joinPoint)
+            if (declared !== null) {
+                node.aspects.add(createAspect(reconstructedAspect, declared, technologyImport))
+            }
+        ]
+    }
+
+    /**
+     * Create the reference to a declared operation aspect, with the values the
+     * aspect declares a property for.
+     */
+    private def createAspect(MetaData reconstructedAspect, TechnologyAspects.Aspect declared,
+        de.fhdo.lemma.service.Import technologyImport) {
+        val aspect = TECHNOLOGY_FACTORY.createOperationAspect
+        aspect.name = reconstructedAspect.name
+
+        val importedAspect = OPERATION_FACTORY.createImportedOperationAspect
+        importedAspect.technology = technologyImport
+        importedAspect.aspect = aspect
+
+        TechnologyAspects.assignableProperties(declared, reconstructedAspect.values).forEach[
+            propertyName |
+            val property = TECHNOLOGY_FACTORY.createTechnologySpecificProperty
+            property.name = propertyName
+            val assignment = TECHNOLOGY_FACTORY.createTechnologySpecificPropertyValueAssignment
+            assignment.property = property
+            assignment.value = createValue(reconstructedAspect.values.get(propertyName),
+                declared, propertyName)
+            importedAspect.values.add(assignment)
+        ]
+
+        return importedAspect
+    }
+
+    /**
+     * Create the value of an aspect property, in the shape its declared type
+     * asks for - a number for an int, a boolean for a boolean, the text
+     * otherwise - as the service generator does for a service aspect.
+     */
+    private def createValue(String value, TechnologyAspects.Aspect declared,
+        String propertyName) {
+        val primitiveValue = DATA_FACTORY.createPrimitiveValue
+        if (TechnologyAspects.isNumeric(declared, propertyName)) {
+            try {
+                primitiveValue.numericValue = new BigDecimal(value)
+                return primitiveValue
+            } catch (NumberFormatException e) {
+                // The source does not state a number where the model expects
+                // one. Writing the text keeps what was found, and the editor
+                // names the mismatch.
+            }
+        } else if (TechnologyAspects.isBoolean(declared, propertyName)
+            && #{"true", "false"}.contains(value)) {
+            primitiveValue.booleanValue = Boolean.valueOf(value)
+            return primitiveValue
+        }
+        primitiveValue.stringValue = value
+        return primitiveValue
     }
 
     /**
