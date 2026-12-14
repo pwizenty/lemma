@@ -75,7 +75,10 @@ model** - the configuration file is what a container ships, and the secret
 store the refactoring moves a value into is a deployment concern - so this rule
 reads the deployment (`--deployment`, or the operation model beside the
 selected service models), and a run without one judges no credential and says
-so. One field decides it, and it is not the property's name:
+so. The operation model editor warns on the same aspects, through
+`HardcodedSecretsValidator` in `de.fhdo.lemma.servicedsl.smells.validation`,
+composed into the Operation DSL; both halves decide with `CredentialVerdict`.
+One field decides it, and it is not the property's name:
 
 | `valueForm` of a `ConfiguredCredential` | Outcome |
 |---|---|

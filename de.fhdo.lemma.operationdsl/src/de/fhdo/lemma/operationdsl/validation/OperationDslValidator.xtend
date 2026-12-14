@@ -23,6 +23,8 @@ import de.fhdo.lemma.utils.LemmaUtils
 import org.eclipse.xtext.EcoreUtil2
 import org.eclipse.emf.ecore.EObject
 import org.eclipse.xtext.validation.Check
+import org.eclipse.xtext.validation.ComposedChecks
+import de.fhdo.lemma.servicedsl.smells.validation.HardcodedSecretsValidator
 import org.eclipse.xtext.naming.QualifiedName
 import java.util.Map
 import java.util.List
@@ -32,6 +34,7 @@ import java.util.List
  *
  * @author <a href="mailto:florian.rademacher@fh-dortmund.de">Florian Rademacher</a>
  */
+@ComposedChecks(validators = #[HardcodedSecretsValidator])
 class OperationDslValidator extends AbstractOperationDslValidator {
     /**
      * Check that the model is not empty

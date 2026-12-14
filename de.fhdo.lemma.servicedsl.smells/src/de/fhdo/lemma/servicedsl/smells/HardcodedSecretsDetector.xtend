@@ -3,6 +3,7 @@ package de.fhdo.lemma.servicedsl.smells
 import de.fhdo.lemma.operationdsl.diagram.AspectReference
 import de.fhdo.lemma.operationdsl.diagram.NodeInfo
 import de.fhdo.lemma.operationdsl.diagram.OperationGraph
+import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.RootCause
 import java.util.LinkedHashMap
 import java.util.List
@@ -21,7 +22,8 @@ import org.eclipse.xtend.lib.annotations.Accessors
  *
  * ## What decides it
  *
- * One field: ``valueForm`` of a ``ConfiguredCredential``.
+ * One field: ``valueForm`` of a ``ConfiguredCredential``, judged by
+ * [[CredentialVerdict]], which the editor's validator shares.
  * ``spring.datasource.password = sa`` and
  * ``spring.datasource.password = ${DB_PASSWORD}`` are the same property under
  * the same name, and only the first one puts the credential where anyone who
@@ -56,9 +58,9 @@ import org.eclipse.xtend.lib.annotations.Accessors
  * @author <a href="mailto:philip.wizenty@fh-dortmund.de">Philip Wizenty</a>
  */
 class HardcodedSecretsDetector {
-    public static val SMELL = "Hardcoded secrets"
-    public static val REFERENCE = "Ponce et al. (2022), §3.6"
-    public static val REFACTORING = "Encrypt Secrets at Rest"
+    public static val SMELL = CredentialVerdict.SMELL
+    public static val REFERENCE = CredentialVerdict.REFERENCE
+    public static val REFACTORING = CredentialVerdict.REFACTORING
 
     static val CONFIGURED_CREDENTIAL = "ConfiguredCredential"
 
@@ -69,9 +71,6 @@ class HardcodedSecretsDetector {
     static val HAS_DEFAULT = "hasDefault"
     static val PROFILE = "profile"
 
-    public static val LITERAL = "literal"
-    public static val PLACEHOLDER_FORM = "placeholder"
-    public static val EMPTY = "empty"
 
     static val UNNAMED_PROPERTY = "an unnamed property"
     static val UNNAMED_KIND = "unclassified"
@@ -135,54 +134,25 @@ class HardcodedSecretsDetector {
         val form = values.get(VALUE_FORM)
         val where = whereItWasFound(values)
 
-        if (form === null) {
-            result.undecided.add(
-                '''«node.name»: «property»«where» - the model does not say what form its value has''')
-            return
-        }
-
-        switch (form.toLowerCase) {
-            case PLACEHOLDER_FORM: {
-                val reference = values.get(PLACEHOLDER)
-                if (values.get(HAS_DEFAULT) == "true") {
-                    // A placeholder with a default is the credential in the
-                    // repository under a form that reads as referenced: whoever
-                    // runs the system without setting the name gets the default.
-                    val cause = RootCause.ofCredential(kind)
-                    val finding = new CredentialFinding(node.name, property, kind)
-                    finding.profile = values.get(PROFILE)
-                    finding.reason =
-                        '''its placeholder carries a default stated in the repository, so whoever runs the system without setting «reference ?: "the referenced name"» holds the «kind» credential'''.toString
-                    finding.rootCauseId = cause.id
-                    finding.rootCauseLabel = cause.label
-                    finding.evidence.add(aspect.written)
-                    result.add(finding)
-                } else {
-                    result.referenced.add(
-                        '''«node.name»: «property»«where» references «reference ?: "a name the model does not state"»''')
-                }
-            }
-            case EMPTY:
-                result.undecided.add(
-                    '''«node.name»: «property»«where» has no value at all, which is either a default of the store or a value supplied elsewhere''')
-            case LITERAL: {
+        val verdict = CredentialVerdict.of(form, values.get(HAS_DEFAULT), kind,
+            values.get(PLACEHOLDER))
+        switch (verdict.outcome) {
+            case FINDING: {
                 val cause = RootCause.ofCredential(kind)
                 val finding = new CredentialFinding(node.name, property, kind)
                 finding.profile = values.get(PROFILE)
-                finding.reason =
-                    '''its value is stated in the repository, so anyone who can read the repository holds the «kind» credential'''.toString
+                finding.reason = verdict.reason
                 finding.rootCauseId = cause.id
                 finding.rootCauseLabel = cause.label
                 finding.evidence.add(aspect.written)
                 result.add(finding)
             }
-            default:
-                // A form no rule knows is not silently clean. A database
-                // written by a later reconstruction may state one, and a
-                // detection that ignored it would report the credential as
-                // judged.
+            case REFERENCED:
+                result.referenced.add(
+                    '''«node.name»: «property»«where» «verdict.reason»''')
+            case UNDECIDED:
                 result.undecided.add(
-                    '''«node.name»: «property»«where» states the unknown value form "«form»"''')
+                    '''«node.name»: «property»«where» - «verdict.reason»''')
         }
     }
 

@@ -15,6 +15,7 @@ import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.Outcome
 import de.fhdo.lemma.servicedsl.smells.validation.RootCause
 import de.fhdo.lemma.servicedsl.smells.refactoring.PatchGuard
@@ -65,6 +66,7 @@ class SmellDetectionTest {
         aFindingCarriesItsEvidenceAndRefactoring
         anAspectsValuesAreRead
         tlsIsNotTheSameAsMutualTls
+        credentialVerdictsAreSharedWithTheEditor
         findingsGroupByTheirCause
         findingsBecomeOneRequestPerCause
         thePromptSaysWhatWasLearned
@@ -610,6 +612,39 @@ class SmellDetectionTest {
         check("a report of a channel-only run still omits the credential section",
             new SmellReport().write(channels, graph)
                 .contains(HardcodedSecretsDetector.SMELL), false)
+    }
+
+    /**
+     * The verdict the operation model editor and the command line share.
+     *
+     * Tested against the rule directly, plain values in and verdict out, which
+     * is the property that lets the two halves share it. Catches a rule that
+     * judges every placeholder clean, or an unknown form as clean.
+     */
+    private def static void credentialVerdictsAreSharedWithTheEditor() {
+        val literal = CredentialVerdict.of("literal", null, "database", null)
+        check("a literal is the smell", literal.smell, true)
+        check("and the reason names the store", literal.reason.contains("database"), true)
+
+        val referenced = CredentialVerdict.of("placeholder", null, "database", "DB_PASSWORD")
+        check("a placeholder is not", referenced.smell, false)
+        check("it is referenced", referenced.outcome, CredentialVerdict.Outcome.REFERENCED)
+        check("and the reason names what it references",
+            referenced.reason.contains("DB_PASSWORD"), true)
+
+        val defaulted = CredentialVerdict.of("placeholder", "true", "broker", "ACTIVEMQ_PASSWORD")
+        check("a placeholder with a default is the smell", defaulted.smell, true)
+        check("and the reason says so", defaulted.reason.contains("carries a default"), true)
+
+        check("an empty value is undecided",
+            CredentialVerdict.of("empty", null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
+        check("so is a form no rule knows",
+            CredentialVerdict.of("encrypted", null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
+        check("and so is no form at all",
+            CredentialVerdict.of(null, null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
     }
 
     private def static CredentialResult judgeCredentials(String fixture) {

@@ -1,7 +1,10 @@
 package de.fhdo.lemma.servicedsl.smells.validation
 
 import de.fhdo.lemma.data.PrimitiveValue
+import de.fhdo.lemma.operation.ImportedOperationAspect
 import de.fhdo.lemma.service.ImportedServiceAspect
+import de.fhdo.lemma.technology.TechnologySpecificPropertyValueAssignment
+import java.util.List
 import java.util.Map
 
 /**
@@ -31,14 +34,32 @@ class AspectValues {
     }
 
     /**
+     * The name of an operation aspect, or null where the reference does not
+     * resolve. The credential facts of §3.6 sit on the nodes of the operation
+     * model, so the editor's validator for them reads these.
+     */
+    static def String nameOf(ImportedOperationAspect aspect) {
+        return aspect?.aspect?.name
+    }
+
+    /**
      * Every property the aspect assigns, by property name.
      */
     static def Map<String, String> of(ImportedServiceAspect aspect) {
+        return if (aspect === null) newLinkedHashMap else aspect.values.asMap
+    }
+
+    /**
+     * Every property the operation aspect assigns, by property name.
+     */
+    static def Map<String, String> of(ImportedOperationAspect aspect) {
+        return if (aspect === null) newLinkedHashMap else aspect.values.asMap
+    }
+
+    private static def Map<String, String> asMap(
+        List<TechnologySpecificPropertyValueAssignment> assignments) {
         val values = <String, String>newLinkedHashMap
-        if (aspect === null) {
-            return values
-        }
-        for (assignment : aspect.values) {
+        for (assignment : assignments) {
             val name = assignment.property?.name
             val value = assignment.value
             if (name !== null && value !== null) {

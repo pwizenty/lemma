@@ -16,7 +16,8 @@ Require-Bundle: de.fhdo.lemma.operationdsl.metamodel,
  org.antlr.runtime;bundle-version="[3.2.0,3.2.1)",
  org.eclipse.xtext.util,
  org.eclipse.xtend.lib;bundle-version="2.25.0",
- de.fhdo.lemma.utils
+ de.fhdo.lemma.utils,
+ de.fhdo.lemma.servicedsl.smells.validation
 Bundle-RequiredExecutionEnvironment: JavaSE-11
 Export-Package: de.fhdo.lemma.operationdsl.serializer,
  de.fhdo.lemma.operationdsl,

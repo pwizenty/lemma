@@ -84,6 +84,11 @@ microservice name:
   the connectors of CustomerCore need it.
 ```
 
+A §3.6 finding shows in the **`.operation` editor** instead, as a warning on
+the `ConfiguredCredential` aspect of the container that ships the credential
+(`HardcodedSecretsValidator`, composed into the Operation DSL). No `Ctrl+1`
+entry exists for it yet; propose by hand, Route B.
+
 ## A4. Invoke it
 
 `Ctrl+1` on a warned line offers, for example:
