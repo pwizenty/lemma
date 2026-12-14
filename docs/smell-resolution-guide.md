@@ -88,13 +88,19 @@ A §3.6 finding shows in the **`.operation` editor** instead, as a warning on
 the `ConfiguredCredential` aspect of the container that ships the credential
 (`HardcodedSecretsValidator`, composed into the Operation DSL). Its `Ctrl+1`
 entry is *"Move the database credentials, kept in the repository out of the
-repository (AI — review required)"*. Before anything runs it asks **where the
-values should rest** - a gitignored `.env`, SOPS-encrypted in the repository,
-Docker secrets read by `configtree`, or Vault - because §3.6's refactoring has
-several mechanisms and the choice is yours, not the AI's. The answer goes into
-the request and the record (`mechanism` in `model.txt`), and the skill
-`resolve-hardcoded-secrets` follows the matching recipe. The same preferences,
-job and review dialog as the §3.7 fix.
+repository (AI — review required)"*. Before anything runs a dialog asks two
+things. **Which credentials to move**: every credential cause of the open
+operation models is listed with its finding count - the database passwords,
+the API keys, the broker password - and the cause of the line you clicked is
+preselected; one proposal handles one store, so the order is yours. **Where
+the values should rest**: a gitignored `.env`, SOPS-encrypted in the
+repository, Docker secrets read by `configtree`, or Vault - because §3.6's
+refactoring has several mechanisms and the choice is yours, not the AI's.
+Both answers go into the request and the record (`cause` and `mechanism` in
+`model.txt`), and the skill `resolve-hardcoded-secrets` follows the matching
+recipe. The same preferences, job and review dialog as the §3.7 fix. Three
+runs clear a system with three stores; run them in sequence on one worktree,
+so each proposal sees what the previous one left.
 
 ## A4. Invoke it
 

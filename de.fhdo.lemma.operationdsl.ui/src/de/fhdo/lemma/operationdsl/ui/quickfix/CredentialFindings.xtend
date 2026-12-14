@@ -11,13 +11,15 @@ import org.eclipse.emf.ecore.EObject
 import org.eclipse.emf.ecore.util.EcoreUtil
 
 /**
- * Every credential one root cause explains, gathered from the open operation
- * models.
+ * Every credential finding of the open operation models, grouped by root
+ * cause.
  *
  * A warning marks one aspect, but a refactoring acts on a cause: every
  * database password of the system is one repair, however many nodes ship
- * one. So the fix collects the cause's siblings first, the clicked one in
- * front, exactly as the §3.7 fix collects a cause's channels.
+ * one. So the fix collects the causes first, the clicked one in front with
+ * the clicked finding in front of its siblings, exactly as the §3.7 fix
+ * collects a cause's channels - and then lets the user pick the cause, since
+ * the line clicked need not be the store they want moved first.
  *
  * Gathered from the resource set the clicked model belongs to. All nodes of
  * a system sit in one operation model, so a cause is normally collected in
@@ -29,47 +31,43 @@ class CredentialFindings {
     static val CONFIGURED_CREDENTIAL = "ConfiguredCredential"
 
     /**
-     * The findings of the cause this aspect belongs to, the clicked one first.
+     * The credential causes of the open models, each with its findings. The
+     * cause of the clicked aspect comes first and holds the clicked finding
+     * first; the rest follow in model order. Empty when the clicked aspect
+     * is no finding and the models hold none.
      */
-    static def List<CredentialFinding> of(ImportedOperationAspect clicked, String rootCauseId) {
-        val findings = <CredentialFinding>newLinkedList
-        if (clicked === null || rootCauseId.nullOrEmpty) {
-            return findings
+    static def List<CredentialCause> causes(ImportedOperationAspect clicked) {
+        val causes = <CredentialCause>newLinkedList
+        if (clicked === null) {
+            return causes
         }
 
         val mine = clicked.toFinding
-        if (mine !== null && rootCauseId == mine.rootCauseId) {
-            findings.add(mine)
+        if (mine !== null) {
+            causes.causeOf(mine).findings.add(mine)
         }
         for (aspect : clicked.siblings) {
             if (aspect !== clicked) {
                 val finding = aspect.toFinding
-                if (finding !== null && rootCauseId == finding.rootCauseId
-                    && !findings.exists[sameAs(finding)]) {
-                    findings.add(finding)
+                if (finding !== null) {
+                    val cause = causes.causeOf(finding)
+                    if (!cause.findings.exists[sameAs(finding)]) {
+                        cause.findings.add(finding)
+                    }
                 }
             }
         }
-        return findings
+        return causes
     }
 
-    /**
-     * The labels of the other credential causes the open models hold, so a
-     * request can say what is out of its scope.
-     */
-    static def List<String> otherCauses(ImportedOperationAspect clicked, String rootCauseId) {
-        val others = <String>newLinkedList
-        if (clicked === null) {
-            return others
+    private static def CredentialCause causeOf(List<CredentialCause> causes,
+        CredentialFinding finding) {
+        var cause = causes.findFirst[id == finding.rootCauseId]
+        if (cause === null) {
+            cause = new CredentialCause(finding.rootCauseId, finding.rootCauseLabel)
+            causes.add(cause)
         }
-        for (aspect : clicked.siblings) {
-            val finding = aspect.toFinding
-            if (finding !== null && finding.rootCauseId != rootCauseId
-                && !others.contains(finding.rootCauseLabel)) {
-                others.add(finding.rootCauseLabel)
-            }
-        }
-        return others
+        return cause
     }
 
     private static def Iterable<ImportedOperationAspect> siblings(ImportedOperationAspect clicked) {

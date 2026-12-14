@@ -28,7 +28,10 @@ import org.eclipse.xtext.validation.Issue
  * SOPS-encrypted files, Docker secrets read by configtree, a Vault. The
  * paper does not choose and the toolchain must not, so the user does, before
  * anything is proposed, and the choice travels in the request and into the
- * record.
+ * record. The same dialog asks which store to move: the warning clicked
+ * preselects its cause, but every credential cause of the open models is
+ * offered, because one proposal handles one store and the user decides the
+ * order.
  *
  * @author <a href="mailto:philip.wizenty@fh-dortmund.de">Philip Wizenty</a>
  */
@@ -50,10 +53,11 @@ class OperationDslQuickfixProvider extends ServiceDslQuickfixProvider {
 
         acceptor.accept(issue,
             '''Move «causeLabel» out of the repository (AI — review required)''',
-            '''Asks where the values should rest, then asks an AI to write a patch
-that moves every credential of this store out of the repository on every node
-that ships it. Nothing is applied: the patch is produced in a throwaway
-worktree and written to disk for you to review.''',
+            '''Asks which credentials to move - this store is preselected - and where
+the values should rest, then asks an AI to write a patch that moves every
+credential of the chosen store out of the repository on every node that ships
+it. Nothing is applied: the patch is produced in a throwaway worktree and
+written to disk for you to review.''',
             null,
             [ element, context |
                 val aspect = if (element instanceof ImportedOperationAspect) element else null
@@ -63,28 +67,31 @@ worktree and written to disk for you to review.''',
                     return
                 }
 
-                // The one decision the toolchain does not make: where the
-                // values go. Asked before anything runs, and cancel means
-                // nothing runs.
+                val causes = CredentialFindings.causes(aspect)
+                if (causes.empty) {
+                    throw new IllegalStateException(
+                        "The credential this warning marks could not be read back from the model.")
+                }
+
+                // The two decisions the toolchain does not make: which store
+                // moves, and where its values go. Asked before anything runs,
+                // and cancel means nothing runs.
                 val shell = org.eclipse.ui.PlatformUI.workbench?.activeWorkbenchWindow?.shell
-                val dialog = new SecretMechanismDialog(shell, causeLabel)
+                val dialog = new SecretMechanismDialog(shell, causes, causeId)
                 if (dialog.open != Window.OK) {
                     return
                 }
+                val cause = dialog.chosenCause
 
                 val request = new RefactoringRequest
-                request.rootCauseId = causeId
-                request.rootCauseLabel = causeLabel
+                request.rootCauseId = cause.id
+                request.rootCauseLabel = cause.label
                 request.sourceRoot = sourceRoot
                 request.skill = SECRETS_SKILL
                 request.cliCommand = SmellRefactoringPreferences.cliCommand
                 request.mechanism = dialog.chosen.id
-                request.credentials.addAll(CredentialFindings.of(aspect, causeId))
-                request.otherCauses.addAll(CredentialFindings.otherCauses(aspect, causeId))
-                if (request.credentials.empty) {
-                    throw new IllegalStateException(
-                        "The credential this warning marks could not be read back from the model.")
-                }
+                request.credentials.addAll(cause.findings)
+                request.otherCauses.addAll(causes.filter[it !== cause].map[label])
                 // Off the UI thread: a proposal takes minutes.
                 new ProposeRefactoringJob(request,
                     SmellRefactoringPreferences.recordRoot).schedule
