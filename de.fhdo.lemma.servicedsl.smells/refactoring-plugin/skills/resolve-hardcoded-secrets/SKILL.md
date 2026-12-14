@@ -63,6 +63,20 @@ two services that send it is half a patch, and the detection will say so.
 | A Node service's `config.json` | `references/node-config.md` |
 | Running the system after the patch | `references/local-development.md` |
 
+The request names **the mechanism** the values move into. Follow the base
+recipes above for every mechanism, and add the one the request names:
+
+| Mechanism in the request | Add | What it buys |
+|---|---|---|
+| `environment` | nothing more: a gitignored `.env`, forwarded by compose | out of the repository |
+| `sops` | `references/sops-age.md` | encrypted at rest in the repository |
+| `configtree` | `references/configtree-secrets.md` | out of the environment: Docker secrets as files |
+| `vault` | `references/vault.md` | a secret store with access per identity and an audit log |
+
+A request that names none is `environment`. Never pick a stronger mechanism
+on your own: each one adds infrastructure the start gate has to bring up,
+and the choice is the user's.
+
 ## Definition of done
 
 Stated in the recognition rules of the Microservice Reconstruction Framework,

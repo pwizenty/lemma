@@ -26,6 +26,7 @@ import de.fhdo.lemma.servicedsl.smells.refactoring.ProposalRecord
 import de.fhdo.lemma.servicedsl.smells.refactoring.RecordedProposer
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequest
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequests
+import de.fhdo.lemma.servicedsl.smells.refactoring.SecretMechanism
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -67,6 +68,8 @@ class SmellDetectionTest {
         anAspectsValuesAreRead
         tlsIsNotTheSameAsMutualTls
         credentialVerdictsAreSharedWithTheEditor
+        credentialFindingsBecomeOneRequestPerStore
+        theCredentialPromptCarriesTheChosenMechanism
         findingsGroupByTheirCause
         findingsBecomeOneRequestPerCause
         thePromptSaysWhatWasLearned
@@ -645,6 +648,70 @@ class SmellDetectionTest {
         check("and so is no form at all",
             CredentialVerdict.of(null, null, "database", null).outcome,
             CredentialVerdict.Outcome.UNDECIDED)
+    }
+
+    /**
+     * The §3.6 findings become one request per store, as the §3.7 ones
+     * become one per cause.
+     *
+     * Catches a request builder that groups by node, which would make every
+     * container its own repair, and one that drops the mechanism the user
+     * chose.
+     */
+    private def static void credentialFindingsBecomeOneRequestPerStore() {
+        val result = judgeCredentials("/credentials.operation")
+        val requests = RefactoringRequests.ofCredentials(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-hardcoded-secrets", "configtree")
+
+        check("one request per store, not per node or property", requests.size, 3)
+        check("every finding lands in a request",
+            requests.map[credentials.size].reduce[a, b | a + b], 5)
+        check("the database store's request carries its three nodes",
+            requests.findFirst[rootCauseId == "credential:database"].credentials.size, 3)
+        check("a request is valid without a channel finding", requests.forall[valid], true)
+        check("and knows it is about credentials", requests.forall[forCredentials], true)
+        check("it carries the mechanism the user chose",
+            requests.forall[mechanism == "configtree"], true)
+        check("a mechanism nobody knows falls back to the environment",
+            RefactoringRequests.ofCredentials(result, "/tmp/system", "a-skill", "carrier-pigeon")
+                .head.mechanism, SecretMechanism.ENVIRONMENT.id)
+        check("a request names the other stores as out of scope",
+            requests.forall[otherCauses.size == 2], true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(requests.head).contains("credential"), true)
+    }
+
+    /**
+     * The §3.6 prompt names the smell, the nodes, the mechanism and the
+     * recipe, and gets the §3.6 constraints rather than the TLS ones.
+     */
+    private def static void theCredentialPromptCarriesTheChosenMechanism() {
+        val result = judgeCredentials("/credentials.operation")
+        val request = RefactoringRequests.ofCredentials(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-hardcoded-secrets", "sops")
+            .findFirst[rootCauseId == "credential:database"]
+        val prompt = PromptBuilder.request(request)
+
+        check("the prompt is deterministic", prompt, PromptBuilder.request(request))
+        check("it names the skill", prompt.contains("resolve-hardcoded-secrets"), true)
+        check("it names the smell", prompt.contains(CredentialVerdict.SMELL), true)
+        check("and cites the paper", prompt.contains(CredentialVerdict.REFERENCE), true)
+        check("it names a node that ships the credential", prompt.contains("LiteralContainer"), true)
+        check("and the property, never a value", prompt.contains("spring.datasource.password"), true)
+        check("it names the mechanism", prompt.contains(SecretMechanism.SOPS.label), true)
+        check("and its recipe", prompt.contains("sops-age.md"), true)
+        check("it says the models carry no values", prompt.contains("no values"), true)
+        check("it forbids a default on the placeholder", prompt.contains("without hasDefault"), true)
+        check("it names the other stores as out of scope", prompt.contains("apiKey"), true)
+
+        val constraints = PromptBuilder.constraints(request)
+        check("the constraints are the credential ones", constraints.contains("committed file"), true)
+        check("they forbid a default", constraints.contains("DB_PASSWORD:sa"), true)
+        check("they demand both ends of a shared key", constraints.contains("BOTH ends"), true)
+        check("and bind the proposer to the chosen mechanism",
+            constraints.contains("mechanism the request names"), true)
+        check("a channel request still gets the TLS constraints",
+            PromptBuilder.constraints(new RefactoringRequest).contains("NoopHostnameVerifier"), true)
     }
 
     private def static CredentialResult judgeCredentials(String fixture) {

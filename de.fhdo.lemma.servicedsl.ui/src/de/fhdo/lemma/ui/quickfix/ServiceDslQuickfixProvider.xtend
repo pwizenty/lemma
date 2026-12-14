@@ -83,7 +83,7 @@ throwaway worktree and written to disk for you to review.''',
      * log they did not ask for. This explains the one thing the toolchain
      * genuinely cannot work out for itself and opens the page that fixes it.
      */
-    private def void askForTheSourceRoot() {
+    protected def void askForTheSourceRoot() {
         val shell = org.eclipse.ui.PlatformUI.workbench?.activeWorkbenchWindow?.shell
         val open = org.eclipse.jface.dialogs.MessageDialog.openQuestion(shell,
             "Security Smell Refactoring",
@@ -100,7 +100,7 @@ Set it now?''')
         }
     }
 
-    private def String dataAt(Issue issue, int index) {
+    protected def String dataAt(Issue issue, int index) {
         val data = issue.data
         return if (data !== null && data.length > index) data.get(index) else null
     }

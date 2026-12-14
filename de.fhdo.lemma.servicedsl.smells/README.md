@@ -78,6 +78,9 @@ selected service models), and a run without one judges no credential and says
 so. The operation model editor warns on the same aspects, through
 `HardcodedSecretsValidator` in `de.fhdo.lemma.servicedsl.smells.validation`,
 composed into the Operation DSL; both halves decide with `CredentialVerdict`.
+The warning's quickfix asks where the values should rest (`SecretMechanism`:
+`environment`, `sops`, `configtree`, `vault`) and proposes through the same
+job as the §3.7 fix, with the skill `resolve-hardcoded-secrets`.
 One field decides it, and it is not the property's name:
 
 | `valueForm` of a `ConfiguredCredential` | Outcome |

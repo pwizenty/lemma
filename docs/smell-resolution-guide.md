@@ -86,8 +86,15 @@ microservice name:
 
 A §3.6 finding shows in the **`.operation` editor** instead, as a warning on
 the `ConfiguredCredential` aspect of the container that ships the credential
-(`HardcodedSecretsValidator`, composed into the Operation DSL). No `Ctrl+1`
-entry exists for it yet; propose by hand, Route B.
+(`HardcodedSecretsValidator`, composed into the Operation DSL). Its `Ctrl+1`
+entry is *"Move the database credentials, kept in the repository out of the
+repository (AI — review required)"*. Before anything runs it asks **where the
+values should rest** - a gitignored `.env`, SOPS-encrypted in the repository,
+Docker secrets read by `configtree`, or Vault - because §3.6's refactoring has
+several mechanisms and the choice is yours, not the AI's. The answer goes into
+the request and the record (`mechanism` in `model.txt`), and the skill
+`resolve-hardcoded-secrets` follows the matching recipe. The same preferences,
+job and review dialog as the §3.7 fix.
 
 ## A4. Invoke it
 

@@ -33,7 +33,7 @@ class ProposalRecord {
         Files.createDirectories(folder)
 
         folder.put("request.md", PromptBuilder.request(request))
-        folder.put("constraints.md", PromptBuilder.constraints)
+        folder.put("constraints.md", PromptBuilder.constraints(request))
         folder.put("skill.md", skillText)
         folder.put("patch.diff", proposal.patch)
         folder.put("notes.md", proposal.notes)
@@ -58,7 +58,11 @@ class ProposalRecord {
         return '''
         cause         «request.rootCauseId»
         label         «request.rootCauseLabel»
-        findings      «request.findings.size»
+        findings      «request.findingCount»
+        «IF request.forCredentials»
+        smell         «de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict.SMELL»
+        mechanism     «request.mechanism» (chosen by the user)
+        «ENDIF»
         skill         «request.skill» (copied verbatim as skill.md)
         target        «request.sourceRoot»
         base          «request.base ?: "<unrecorded>"»
