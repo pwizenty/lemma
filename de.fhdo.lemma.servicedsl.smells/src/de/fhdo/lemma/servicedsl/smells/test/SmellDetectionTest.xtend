@@ -1194,6 +1194,12 @@ class SmellDetectionTest {
         check("a folder with a patch reads back", proposal !== null, true)
         check("and its base is the recorded one", proposal.base, "622632f")
         check("and its cause is the label", proposal.cause, "the connectors of CustomerCore")
+        check("a record without a smell line is a §3.7 one", proposal.forCredentials, false)
+        check("and its commit names that smell",
+            proposal.commitMessage.contains(
+                "§3.7, Non-Secured Service-to-Service Communications"), true)
+        check("and its subject carries a verb",
+            proposal.commitMessage.startsWith("Secure the connectors of CustomerCore\n"), true)
         check("and it is not verified without a verdict", proposal.verified, false)
         check("nor is it a partial repair without one", proposal.partialRepair, false)
 
@@ -1207,6 +1213,27 @@ class SmellDetectionTest {
                 && mismatch.contains("8a73096"), true)
         check("and says what to do instead",
             mismatch !== null && mismatch.contains("Generate a new proposal"), true)
+
+        val credentials = Files.createTempDirectory("lemma-credential-proposal-test")
+        Files.write(credentials.resolve("patch.diff"),
+            "--- a/x\n+++ b/x\n+changed\n".bytes)
+        Files.write(credentials.resolve("model.txt"), '''
+        cause         credential:broker
+        label         the broker credentials, kept in the repository
+        findings      2
+        smell         Hardcoded secrets
+        mechanism     configtree (chosen by the user)
+        base          622632f
+        '''.toString.bytes)
+        val credential = RecordedProposal.at(credentials)
+        check("a record with a smell line reads it back", credential.smell, "Hardcoded secrets")
+        check("and is for credentials", credential.forCredentials, true)
+        check("and its commit names §3.6, not the §3.7 the template once hardcoded",
+            credential.commitMessage.contains("§3.6, Hardcoded secrets")
+                && !credential.commitMessage.contains("§3.7"), true)
+        check("and its subject says what moved where",
+            credential.commitMessage.startsWith(
+                "Move the broker credentials out of the repository\n"), true)
 
         val unknown = ProposalApplication.refusal(proposal, null, true)
         check("an unreadable target commit is refused",

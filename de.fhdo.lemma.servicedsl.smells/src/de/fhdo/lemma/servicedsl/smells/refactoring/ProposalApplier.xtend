@@ -94,15 +94,7 @@ class ProposalApplier {
                 outcome.failure = "The patch applied but its files could not be staged."
                 return outcome
             }
-            val message = '''«proposal.cause ?: "Resolve a security smell"»
-
-Resolves security smell §3.7, Non-Secured Service-to-Service Communications
-(Ponce et al. 2022). AI-authored proposal «proposal.folder.fileName», recorded
-with its prompt, the skill that produced it, and the model and cost.
-
-Not verified by this commit. A patch is not evidence that the smell is
-resolved.'''.toString
-            if (run(directory, "git", "commit", "-m", message)) {
+            if (run(directory, "git", "commit", "-m", proposal.commitMessage)) {
                 outcome.committed = true
                 outcome.done.add("committed")
             } else {
