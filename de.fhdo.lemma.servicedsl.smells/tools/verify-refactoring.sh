@@ -203,8 +203,12 @@ generate_material() {
         command="$CERTS"
     else
         local generator
+        # Key material for a TLS refactoring, or the .env a credential
+        # refactoring moves the values into: both are what a tree needs to
+        # run and must not carry in the repository.
         generator="$(find "$tree" -maxdepth 2 \
-            \( -name 'generate*certificate*' -o -name 'generate*certs*' \) \
+            \( -name 'generate*certificate*' -o -name 'generate*certs*' \
+               -o -name 'generate*secret*' -o -name 'generate*env*' \) \
             -not -path '*/.git/*' 2>/dev/null | sort | head -1)"
         [[ -n "$generator" ]] && command="bash '$generator'"
     fi
