@@ -107,6 +107,9 @@ class SmellDetectionTest {
         accessFindingsGroupByTheirService
         accessVerdictsAreSharedWithTheEditor
         theReportHasAnAccessSection
+        accessFindingsBecomeOneRequestPerService
+        theAccessPromptNamesWhatStaysOpen
+        anAccessProposalIsRecordedAsItsOwnSmell
 
         println('''
         ---
@@ -1603,4 +1606,90 @@ class SmellDetectionTest {
             report.contains("## " + HardcodedSecretsDetector.SMELL), false)
     }
 
+    /**
+     * One request per service whose chain leaves operations open, carrying
+     * which of them the user keeps open. Catches grouping by operation, and
+     * a keepOpen list that leaks into the wrong service's request.
+     */
+    private def static void accessFindingsBecomeOneRequestPerService() {
+        val result = judgeAccess("/access.services")
+        val requests = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Public.status", "Policies.create", "Nowhere.nothing"])
+
+        check("one request per service, not per operation", requests.size, 3)
+        check("every finding lands in a request",
+            requests.map[access.size].reduce[a, b | a + b], result.findings.size)
+        check("a request is valid without a channel or credential finding",
+            requests.forall[valid], true)
+        check("and knows it is about access control", requests.forall[forAccess], true)
+        val open = requests.findFirst[rootCauseId == "access:Open"]
+        check("a request keeps only its own operations open",
+            open?.keepOpen, #["Policies.create"])
+        check("the guarded service's request keeps its own",
+            requests.findFirst[rootCauseId == "access:Guarded"]?.keepOpen, #["Public.status"])
+        check("a request names the other services' chains as out of scope",
+            open?.otherCauses?.exists[contains("Guarded")], true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(open).contains("access-open"), true)
+    }
+
+    /**
+     * The §3.1 prompt: the skill, the operations, what stays open, and the
+     * constraint that forbids resolving a finding by whitelisting it.
+     * Catches a prompt that falls back to the §3.7 text.
+     */
+    private def static void theAccessPromptNamesWhatStaysOpen() {
+        val result = judgeAccess("/access.services")
+        val request = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Policies.create"]).findFirst[rootCauseId == "access:Open"]
+        val prompt = PromptBuilder.request(request)
+        val constraints = PromptBuilder.constraints(request)
+
+        check("the prompt is deterministic", prompt, PromptBuilder.request(request))
+        check("it names the skill", prompt.contains("resolve-insufficient-access-control"), true)
+        check("it names the smell", prompt.contains(AccessVerdict.SMELL), true)
+        check("and cites the paper", prompt.contains(AccessVerdict.REFERENCE), true)
+        check("it names an open operation with its method and address",
+            prompt.contains("Policies.create") && prompt.contains("POST") && prompt.contains("/policies"), true)
+        check("it says which operation stays open",
+            prompt.contains("## To stay open") && prompt.contains("- Policies.create"), true)
+        check("and that the other is closed", prompt.contains("every other operation above is closed"), true)
+        check("it carries the evidence as the model wrote it",
+            prompt.contains("SecurityFilterChain(authorization = \"none\""), true)
+        check("the constraints are the §3.1 ones",
+            constraints.contains("whitelist constant"), true)
+        check("and forbid an unreadable chain", constraints.contains("unresolved"), true)
+        val closeAll = RefactoringRequests.ofAccess(result, "/tmp/system", "s", emptyList)
+            .findFirst[rootCauseId == "access:Open"]
+        check("a request with nothing to keep open says so",
+            PromptBuilder.request(closeAll).contains("None. Close every operation above."), true)
+    }
+
+    /**
+     * A recorded §3.1 proposal names its smell, so the apply commit does.
+     * Catches a record that reads as §3.7 for want of a smell line.
+     */
+    private def static void anAccessProposalIsRecordedAsItsOwnSmell() {
+        val result = judgeAccess("/access.services")
+        val request = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Policies.create"]).findFirst[rootCauseId == "access:Open"]
+        val folder = Files.createTempDirectory("lemma-access-record")
+        val proposal = new de.fhdo.lemma.servicedsl.smells.refactoring.Proposal
+        proposal.patch = "diff --git a/x b/x\n"
+        val written = ProposalRecord.write(folder, request, proposal, "skill text")
+        val recorded = RecordedProposal.at(written)
+
+        check("the record names the smell", recorded.smell, AccessVerdict.SMELL)
+        check("and knows it is about access", recorded.forAccess, true)
+        check("not about credentials", recorded.forCredentials, false)
+        check("the commit message cites §3.1",
+            recorded.commitMessage.contains("§3.1, " + AccessVerdict.SMELL), true)
+        check("and its subject carries a verb",
+            recorded.commitMessage.startsWith("Enforce the access control of Open\n"), true)
+        check("the record states what stays open",
+            Files.readString(written.resolve("model.txt")).contains("keepOpen      Policies.create"), true)
+    }
 }

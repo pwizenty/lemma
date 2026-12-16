@@ -63,6 +63,10 @@ class ProposalRecord {
         smell         «de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict.SMELL»
         mechanism     «request.mechanism» (chosen by the user)
         «ENDIF»
+        «IF request.forAccess»
+        smell         «de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict.SMELL»
+        keepOpen      «IF request.keepOpen.empty»none«ELSE»«request.keepOpen.join(", ")»«ENDIF» (chosen by the user)
+        «ENDIF»
         skill         «request.skill» (copied verbatim as skill.md)
         target        «request.sourceRoot»
         base          «request.base ?: "<unrecorded>"»

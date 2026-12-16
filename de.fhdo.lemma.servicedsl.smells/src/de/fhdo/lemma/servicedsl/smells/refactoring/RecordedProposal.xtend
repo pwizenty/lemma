@@ -1,6 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -106,6 +107,13 @@ class RecordedProposal {
     }
 
     /**
+     * Whether the record is a §3.1 proposal, by the smell line.
+     */
+    def boolean isForAccess() {
+        return smell == AccessVerdict.SMELL
+    }
+
+    /**
      * The message of the commit that applies this proposal.
      *
      * Names the smell the record names, not a fixed one: the template once
@@ -114,7 +122,7 @@ class RecordedProposal {
      * list of causes.
      */
     def String commitMessage() {
-        val section = if (forCredentials) "§3.6" else "§3.7"
+        val section = if (forCredentials) "§3.6" else if (forAccess) "§3.1" else "§3.7"
         return '''«subject»
 
 Resolves security smell «section», «smell» (Ponce et al. 2022).
@@ -133,6 +141,9 @@ resolved.'''.toString
         if (forCredentials) {
             val store = label.replaceFirst(",\\s*kept in the repository$", "")
             return '''Move «store» out of the repository'''.toString
+        }
+        if (forAccess) {
+            return '''Enforce «label»'''.toString
         }
         return '''Secure «label»'''.toString
     }
