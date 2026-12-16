@@ -2,10 +2,11 @@
 
 **How to run it: [`docs/smell-resolution-guide.md`](../docs/smell-resolution-guide.md)** — the Eclipse route, the shell route, verification, and what to do when it goes wrong.
 
-Detects two smells of Ponce et al. (2022) in LEMMA service models:
+Detects three smells of Ponce et al. (2022) in LEMMA models:
 **Non-Secured Service-to-Service Communications** (§3.7), from the channel
-facts, and **Hardcoded secrets** (§3.6), from the credential facts. One run,
-one report, because both read the same models. Select one or more `.services`
+facts, **Hardcoded secrets** (§3.6), from the credential facts, and
+**Insufficient access control** (§3.1), from the filter-chain facts. One run,
+one report, because all three read the same models. Select one or more `.services`
 files, **Detect security smells** from the context menu, and a Markdown report
 lands beside the first of them and opens.
 
@@ -109,6 +110,41 @@ moving every database password of a system into a secret store is one piece of
 work however many services declare one. Two unrelated databases group as one
 cause, because the fact names the kind of store and not the instance.
 
+## What the access rule decides
+
+§3.1 is a microservice that does not restrict who may invoke which of its
+operations. Spring states the restriction at two levels, and the facts for
+both sit in the **service model**: the `SecurityFilterChain` and `AccessRule`
+aspects on the microservice - one rule per pattern of the chain, in the
+chain's order - and the `PreAuthorize` aspect on an operation. The rule
+judges **per operation**, matching its address against the patterns in their
+order, the first match deciding as Spring decides; `/customers/**` against
+`GET /customers/{id}` is this side's judgement (`PathPattern`), and the
+reconstruction reports the pattern as written. The editor warns on the same
+operations through `InsufficientAccessControlValidator`, and both decide with
+`AccessVerdict`.
+
+| What the facts state | Outcome |
+|---|---|
+| a `PreAuthorize` on the operation, and the chain enables method security | judged guarded |
+| the chain declares no authorization at all (`authorization = none`) | a **finding** on every operation: every request is permitted |
+| the first matching rule grants `authenticated`, `hasRole`, `hasAuthority` or `denyAll` | judged guarded |
+| the first matching rule is `permitAll` from a named constant (`declaredOpen`) | **open on purpose** - clean, and listed |
+| the first matching rule is `permitAll` written inline | a **finding**: open, and nothing says that was intended |
+| the first matching rule is `unresolved`, or the chain could not be read | **not decidable** |
+| no rule matches | **not decidable**: Spring Security 6 denies it and the chain before 5.7 permits it, and the models do not state the version |
+| no `SecurityFilterChain` on the service | **not looked at**, counted apart |
+
+The declared exceptions are listed, not reported: the sum of them is the
+attack surface a system admits to, and whether that list is right is a
+review question the detection cannot answer. The unmatched row is where the
+rule departs from its plan, which called it a finding; a rule that guessed
+the version would report a Spring 6 system as open.
+
+Findings group by the **service** whose chain it is: closing the operations a
+chain leaves open and stating the exceptions as such is one piece of work
+however many doors are open.
+
 ## What it found in Lakeside Mutual
 
 ```
@@ -174,6 +210,27 @@ on the segments of a property name.
 The negative case - a credential referenced rather than stated - exists nowhere
 in either sample system, so it is fixture-only, exactly as every TLS case is.
 
+```
+18 operations anyone may invoke, on 2 services, over 2 causes
+   CustomerManagement    6 operations   its filter chain declares no authorization
+   PolicyManagement     12 operations   its filter chain declares no authorization
+15 operations judged guarded            CustomerCore 7 behind anyRequest().authenticated(),
+                                        CustomerSelfService 8 by @PreAuthorize("isAuthenticated()")
+ 4 operations open on purpose           CustomerSelfService's whitelist: /customers, /cities,
+                                        /insurance-quote-requests, /auth
+ 0 not decidable
+ 1 service with no access-control fact  RiskManagement, Node, whose router the reader does not open
+```
+
+Both chains that authorize nothing say so in their own comment: *"In this
+case, the API is accessible without authentication."* `POST /policies` is one
+of the eighteen, and it is the operation §3.8's probe measured live as
+reachable without a credential. The four declared exceptions include
+`GET /cities/{postalCode}`, measured live as `200` without one - which is what
+the list is for. The annotation path alone would have reported twenty-nine
+operations of a system that authorizes through its chains; the chain facts are
+what make the two services the finding and the other two clean.
+
 ## Where its view ends
 
 Counting services with no communication fact catches a service the
@@ -204,7 +261,7 @@ java de.fhdo.lemma.servicedsl.smells.test.SmellDetectionTest
 python3 ../de.fhdo.lemma.diagram.common/tools/check-bundle-requires.py .
 ```
 
-258 checks, no database and no running Eclipse. The fixtures under `test/` carry
+354 checks, no database and no running Eclipse. The fixtures under `test/` carry
 what no sample system has — TLS anywhere, a TLS broker, a callee with both kinds
 of connector — because **neither Lakeside Mutual nor park-and-charge configures
 TLS at all**. So the rule's *negative* case is fixture-only.
@@ -221,12 +278,13 @@ Every decision is defended by a mutation that turns it red:
 
 ## Structure
 
-`NonSecuredCommunicationDetector` and `HardcodedSecretsDetector` are each a
-function of a `ServiceGraph` and nothing else: no file system, no workspace, no
-Eclipse. They share nothing but the report and `RootCause`, because the two
-smells have nothing in common - one is about who talks to whom and the other
-about what the repository holds, so a service that calls nobody can have the
-second. `SmellReport` is a function of both results, and leaves the credential
+`NonSecuredCommunicationDetector`, `HardcodedSecretsDetector` and
+`InsufficientAccessControlDetector` are each a function of a graph and nothing
+else: no file system, no workspace, no Eclipse. They share nothing but the
+report and `RootCause`, because the three smells have nothing in common - one
+is about who talks to whom, one about what the repository holds, one about
+who may walk through a service's door, so a service that calls nobody can have
+either of the other two. `SmellReport` is a function of both results, and leaves the credential
 section out entirely where that detection did not run. `DetectSmellsHandler` is
 the shell that finds the selection, writes the report and opens it.
 
@@ -241,7 +299,8 @@ extracting it, a third would.
 Whether the menu entry appears on a `.services` selection and whether the
 handler resolves in a running workbench. Both detectors and the report were
 exercised headlessly against the models generated from the real database, and
-produced the eleven channel findings and the twelve credential findings above.
+produced the eleven channel findings, the twelve credential findings and the
+eighteen open operations above.
 
 ## The second way: a warning in the model editor
 
