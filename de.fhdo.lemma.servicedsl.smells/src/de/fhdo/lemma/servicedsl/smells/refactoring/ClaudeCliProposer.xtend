@@ -112,7 +112,7 @@ class ClaudeCliProposer implements RefactoringProposer {
      */
     private def Proposal run(RefactoringRequest request, Path worktree) {
         val constraints = Files.createTempFile("lemma-constraints", ".md")
-        Files.write(constraints, PromptBuilder.constraints.getBytes(StandardCharsets.UTF_8))
+        Files.write(constraints, PromptBuilder.constraints(request).getBytes(StandardCharsets.UTF_8))
         val prompt = Files.createTempFile("lemma-request", ".md")
         Files.write(prompt, PromptBuilder.request(request).getBytes(StandardCharsets.UTF_8))
 

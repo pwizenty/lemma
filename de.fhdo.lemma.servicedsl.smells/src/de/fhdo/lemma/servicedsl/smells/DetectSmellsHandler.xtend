@@ -1,8 +1,11 @@
 package de.fhdo.lemma.servicedsl.smells
 
+import de.fhdo.lemma.operationdsl.diagram.OperationGraph
+import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.List
 import org.eclipse.core.commands.AbstractHandler
 import org.eclipse.core.commands.ExecutionEvent
 import org.eclipse.core.commands.ExecutionException
@@ -23,13 +26,20 @@ import org.eclipse.ui.ide.IDE
  * microservices declared in two files, so there is no one line to put a marker
  * on - and the evidence is worth more than a squiggle.
  *
- * A thin shell around [[NonSecuredCommunicationDetector]], which needs no
- * Eclipse and is therefore checked without one.
+ * A thin shell around [[NonSecuredCommunicationDetector]] and
+ * [[HardcodedSecretsDetector]], neither of which needs Eclipse, so both are
+ * checked without one.
  *
  * @author <a href="mailto:philip.wizenty@fh-dortmund.de">Philip Wizenty</a>
  */
 class DetectSmellsHandler extends AbstractHandler {
     static val SERVICES_EXTENSION = "services"
+    static val OPERATION_EXTENSION = "operation"
+    /**
+     * Folder the reconstruction writes the operation model to, beside the
+     * service folder.
+     */
+    static val OPERATION_FOLDER = "operation"
     static val REPORT_SUFFIX = "-smells"
     static val REPORT_EXTENSION = "md"
     static val TITLE = "LEMMA Security Smells"
@@ -54,15 +64,25 @@ class DetectSmellsHandler extends AbstractHandler {
             val graph = new ServiceModelReader().read(
                 files.map[java.nio.file.Path.of(location.toFile.absolutePath)].toList)
             val result = new NonSecuredCommunicationDetector().detect(graph)
+            // The credential facts sit on the deployment's nodes, in the
+            // operation model the reconstruction writes beside the service
+            // models. Without one, no credential is judged and the report
+            // says so.
+            val operationModels = operationModelsBeside(files)
+            var OperationGraph deployment = null
+            if (!operationModels.empty) {
+                deployment = new OperationModelReader().read(operationModels)
+            }
+            val credentials = new HardcodedSecretsDetector().detect(deployment)
 
-            val report = new SmellReport().write(result, graph)
+            val report = new SmellReport().write(result, credentials, graph, emptyList)
             val target = java.nio.file.Path.of(files.head.location.toFile.parent,
                 '''«baseName(files.head.name)»«REPORT_SUFFIX».«REPORT_EXTENSION»'''.toString)
             Files.write(target, report.getBytes(StandardCharsets.UTF_8))
 
             val written = refresh(files.head, target.fileName.toString)
             written.open
-            report(shell, result, target.fileName.toString)
+            report(shell, result, credentials, target.fileName.toString)
         } catch (Exception exception) {
             MessageDialog.openError(shell, TITLE,
                 '''Nothing was detected: «exception.message»''')
@@ -100,18 +120,40 @@ class DetectSmellsHandler extends AbstractHandler {
      * reader has to be able to tell a system that does not smell from one
      * whose facts were not reconstructed.
      */
-    private def void report(
-        org.eclipse.swt.widgets.Shell shell, DetectionResult result, String file) {
+    /**
+     * The operation models next to the selected service models: in the same
+     * folder, and in the operation folder beside it, which is where the
+     * reconstruction writes them.
+     */
+    private def List<java.nio.file.Path> operationModelsBeside(List<IFile> files) {
+        val found = <java.nio.file.Path>newLinkedList
+        val folders = files.map[location.toFile.parentFile].toSet
+        for (folder : folders) {
+            for (candidate : #[folder, new java.io.File(folder.parentFile, OPERATION_FOLDER)]) {
+                val models = candidate.listFiles
+                if (models !== null) {
+                    found.addAll(models.filter[name.endsWith("." + OPERATION_EXTENSION)].map[toPath])
+                }
+            }
+        }
+        return found
+    }
+
+    private def void report(org.eclipse.swt.widgets.Shell shell, DetectionResult result,
+        CredentialResult credentials, String file) {
         val summary = '''
             «result.findings.size» finding(s) of «NonSecuredCommunicationDetector.SMELL».
+            «credentials.findings.size» finding(s) of «HardcodedSecretsDetector.SMELL».
 
             «result.secured.size» channel(s) judged protected.
             «result.undecided.size» channel(s) could not be judged from the facts in the models.
+            «credentials.referenced.size» credential(s) referenced from the environment rather than stated.
+            «credentials.unexamined.size» node(s) of the deployment carry no credential fact at all.
 
             Written to «file».
         '''.toString
 
-        if (result.findings.empty && result.undecided.empty) {
+        if (result.findings.empty && result.undecided.empty && credentials.findings.empty) {
             MessageDialog.openInformation(shell, TITLE, summary)
         } else {
             MessageDialog.openWarning(shell, TITLE, summary)

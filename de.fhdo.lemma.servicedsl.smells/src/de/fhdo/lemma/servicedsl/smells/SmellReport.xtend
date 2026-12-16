@@ -26,6 +26,30 @@ class SmellReport {
     }
 
     /**
+     * Write the report of a run that judged both smells.
+     *
+     * @param result what the channel detection found
+     * @param credentials what the credential detection found
+     * @param graph the services it was found in
+     * @param unmodelled deployment nodes that deploy no reconstructed
+     *     microservice, from [[DeploymentCoverage]]
+     * @return the Markdown of the report
+     */
+    def String write(DetectionResult result, CredentialResult credentials,
+        ServiceGraph graph, List<String> unmodelled) {
+        this.credentials = credentials
+        return write(result, graph, unmodelled)
+    }
+
+    /**
+     * What the credential detection found, empty for a run that judged only
+     * the channels. Its section is left out entirely when it holds nothing, so
+     * a report of such a run reads as it did before the second detector
+     * existed.
+     */
+    var CredentialResult credentials = new CredentialResult
+
+    /**
      * Write the report, with what the deployment holds beside the judged
      * services.
      *
@@ -40,6 +64,10 @@ class SmellReport {
             # Security smells
 
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
+            «IF judgedCredentials»
+
+            Two smells are judged. *Findings* below counts §3.7, one per channel, from the service models; the credential rows count §3.6, one per property and node, from the operation model.
+            «ENDIF»
 
             | | |
             |---|---|
@@ -49,6 +77,12 @@ class SmellReport {
             | Channels encrypted but not mutually authenticated | «result.notMutual.size» |
             | Channels that could not be judged | «result.undecided.size» |
             | Services with no fact about a channel | «result.unjudged.size» |
+            «IF judgedCredentials»
+                | Credentials kept in the repository | «credentials.findings.size» |
+                | Credentials referenced from the environment | «credentials.referenced.size» |
+                | Credentials that could not be judged | «credentials.undecided.size» |
+                | Nodes with no credential fact | «credentials.unexamined.size» |
+            «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
             «ENDIF»
@@ -130,6 +164,71 @@ class SmellReport {
                 «ENDFOR»
 
             «ENDIF»
+            «IF judgedCredentials»
+                ## «HardcodedSecretsDetector.SMELL»
+
+                «HardcodedSecretsDetector.REFERENCE». A credential kept in plain form in the configuration or the repository rather than in a secret store. Suggested refactoring: **«HardcodedSecretsDetector.REFACTORING»**.
+
+                Every entry below names a property and never its value. The reconstruction carries no value: a report that quoted the password would publish it into one more place than the repository already does.
+
+                «IF credentials.findings.empty»
+                    No finding.«IF !credentials.undecided.empty» «credentials.undecided.size» credential(s) below could not be judged.«ENDIF»«IF !credentials.unexamined.empty» «credentials.unexamined.size» node(s) carry no credential fact at all, so nothing was judged for them.«ENDIF»
+
+                «ELSE»
+                    «credentials.findings.size» credential(s) shipped by «credentials.nodesAffected» node(s) are stated in the repository. A credential is counted once per node that ships it: two containers built from one service carry it twice.
+
+                    | Node | Property | Kind | Profile |
+                    |---|---|---|---|
+                    «FOR finding : credentials.findings»
+                        | «finding.node» | `«finding.property»` | «finding.kind» | «finding.profile ?: "-"» |
+                    «ENDFOR»
+
+                    ### What has to change
+
+                    «credentials.findings.size» finding(s) come from «credentials.byRootCause.size» cause(s). A cause is one store: moving every database password of a system into a secret store is one piece of work however many services declare one.
+
+                    «FOR cause : credentials.byRootCause.entrySet»
+                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - «cause.value.size» finding(s) on «cause.value.map[node].toSet.size» node(s)
+                    «ENDFOR»
+
+                    ### Evidence, as the models state it
+
+                    «FOR finding : credentials.findings»
+                        «FOR item : finding.evidence»
+                            - **«finding.node»** — `«item»`
+                        «ENDFOR»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !credentials.referenced.empty»
+                    ### Referenced from the environment
+
+                    Judged clean for this smell: the repository states a name, not a credential. What the deployment then puts behind that name is the smell one level out, and following it needs the deployment's environment, which the reconstruction does not read.
+
+                    «FOR entry : credentials.referenced»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !credentials.undecided.empty»
+                    ### Could not be judged
+
+                    «FOR entry : credentials.undecided»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !credentials.unexamined.empty»
+                    ### No credential fact at all
+
+                    These nodes of the deployment carry no `ConfiguredCredential`. That is not a statement that they ship no credential: a node whose configuration was never read looks exactly the same in the models, and an infrastructure node's configuration is never read.
+
+                    «FOR entry : credentials.unexamined»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+            «ENDIF»
             «IF !unmodelled.empty»
                 ## Potential unmodelled clients
 
@@ -150,5 +249,18 @@ class SmellReport {
                 «ENDFOR»
             «ENDIF»
         '''.toString
+    }
+
+    /**
+     * Whether the credential detection ran at all.
+     *
+     * Its section is left out where it did not, so the report of a run that
+     * judged only the channels reads as it did before the second detector
+     * existed. A run that judged credentials and found none still gets the
+     * section, because "none found" is itself the result.
+     */
+    private def boolean judgedCredentials() {
+        return !credentials.findings.empty || !credentials.referenced.empty
+            || !credentials.undecided.empty || !credentials.unexamined.empty
     }
 }

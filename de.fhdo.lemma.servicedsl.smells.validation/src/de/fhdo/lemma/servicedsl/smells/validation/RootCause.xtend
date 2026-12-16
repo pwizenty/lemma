@@ -23,6 +23,7 @@ import org.eclipse.xtend.lib.annotations.Accessors
 class RootCause {
     public static val KIND_ENDPOINT = "endpoint"
     public static val KIND_BROKER = "broker"
+    public static val KIND_CREDENTIAL = "credential"
 
     static val UNKNOWN = "<unknown>"
 
@@ -87,6 +88,29 @@ class RootCause {
         val over = if (scheme.nullOrEmpty) UNKNOWN else scheme
         return new RootCause(KIND_BROKER, '''«KIND_BROKER»:«name»:«over»'''.toString,
             '''the «name» broker, reached over «over»'''.toString)
+    }
+
+    /**
+     * The cause behind a credential that is in the repository: the store it
+     * belongs to.
+     *
+     * Keyed by the kind rather than by the property or by the service, because
+     * the refactoring acts per store: moving every spring.datasource.password
+     * of a system into a secret store is one piece of work however many
+     * services declare one, and doing it for the database says nothing about
+     * the broker.
+     *
+     * A limit worth stating, as [[ofQueue]] states its own: two unrelated
+     * databases group as one cause, because a ``ConfiguredCredential`` names
+     * the kind of store and not the instance.
+     *
+     * @param kind the kind of credential, as the fact reports it, or null
+     * @return the cause
+     */
+    static def RootCause ofCredential(String kind) {
+        val store = if (kind.nullOrEmpty) UNKNOWN else kind
+        return new RootCause(KIND_CREDENTIAL, '''«KIND_CREDENTIAL»:«store»'''.toString,
+            '''the «store» credentials, kept in the repository'''.toString)
     }
 
     override equals(Object other) {

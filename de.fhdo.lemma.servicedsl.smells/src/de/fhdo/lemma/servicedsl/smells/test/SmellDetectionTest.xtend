@@ -4,14 +4,18 @@ import de.fhdo.lemma.operationdsl.diagram.ArtifactInfo
 import de.fhdo.lemma.operationdsl.diagram.NodeInfo
 import de.fhdo.lemma.operationdsl.diagram.NodeKind
 import de.fhdo.lemma.operationdsl.diagram.OperationGraph
+import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
+import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.Finding
+import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.Outcome
 import de.fhdo.lemma.servicedsl.smells.validation.RootCause
 import de.fhdo.lemma.servicedsl.smells.refactoring.PatchGuard
@@ -22,12 +26,15 @@ import de.fhdo.lemma.servicedsl.smells.refactoring.ProposalRecord
 import de.fhdo.lemma.servicedsl.smells.refactoring.RecordedProposer
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequest
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequests
+import de.fhdo.lemma.servicedsl.smells.refactoring.SecretMechanism
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Checks the detection of Non-Secured Service-to-Service Communications.
+ * Checks the detection of the two smells this bundle judges:
+ * Non-Secured Service-to-Service Communications (§3.7) and Hardcoded secrets
+ * (§3.6).
  *
  * Run it from the IDE with "Run As -> Java Application", with this bundle as
  * the working directory. No database and no running Eclipse are needed.
@@ -60,6 +67,9 @@ class SmellDetectionTest {
         aFindingCarriesItsEvidenceAndRefactoring
         anAspectsValuesAreRead
         tlsIsNotTheSameAsMutualTls
+        credentialVerdictsAreSharedWithTheEditor
+        credentialFindingsBecomeOneRequestPerStore
+        theCredentialPromptCarriesTheChosenMechanism
         findingsGroupByTheirCause
         findingsBecomeOneRequestPerCause
         thePromptSaysWhatWasLearned
@@ -71,6 +81,15 @@ class SmellDetectionTest {
         applyingRefusesRatherThanGuesses
         anApplyIsPlannedBeforeItRuns
         applyingStagesOnlyThePatchsFiles
+        aLiteralCredentialIsTheSmell
+        aReferencedCredentialIsNotTheSmell
+        aReferencedCredentialWithADefaultIsTheSmell
+        anEmptyCredentialIsNotDecidable
+        aCredentialUnderAProfileIsReportedWithIt
+        aServiceWithNoCredentialFactIsCountedApart
+        credentialFindingsGroupByTheirStore
+        theReportNamesTheCredentialAndNotItsValue
+        bothSmellsAreJudgedFromOneGraph
 
         println('''
         ---
@@ -387,6 +406,319 @@ class SmellDetectionTest {
             Paths.get(FIXTURES + fixture) as Path
         ])
         return new NonSecuredCommunicationDetector().detect(graph)
+    }
+
+    /**
+     * A credential whose value is stated in the configuration.
+     *
+     * The finding of §3.6, and the only form of the four that is one. Catches
+     * a rule keyed on the property's name rather than on the value's form:
+     * ``spring.datasource.password`` is the same property whether its value is
+     * ``sa`` or ``${DB_PASSWORD}``, and only the first is the smell.
+     */
+    private def static void aLiteralCredentialIsTheSmell() {
+        val result = judgeCredentials("/credentials.operation")
+        val finding = result.findings.findFirst[
+            node == "LiteralContainer" && property == "spring.datasource.password"]
+
+        check("a credential stated in the repository is a finding", finding !== null, true)
+        check("the finding names the kind of store", finding?.kind, "database")
+        check("and says why it is one",
+            finding?.reason?.contains("stated in the repository"), true)
+        check("two kinds on one service are two findings",
+            result.findings.filter[node == "LiteralContainer"].size, 2)
+    }
+
+    /**
+     * The same property, referenced from the environment.
+     *
+     * Catches a rule that reports every credential-shaped property. The
+     * repository states a name here, not a credential, so this is the negative
+     * case - and no sample system available here provides one, which is why it
+     * is a fixture.
+     */
+    private def static void aReferencedCredentialIsNotTheSmell() {
+        val result = judgeCredentials("/credentials.operation")
+
+        check("a referenced credential is no finding",
+            result.findings.exists[node == "InjectedContainer"], false)
+        check("it is reported as referenced instead",
+            result.referenced.exists[contains("InjectedContainer")], true)
+        check("and the report names what it references",
+            result.referenced.exists[contains("DB_PASSWORD")], true)
+    }
+
+    /**
+     * A placeholder that states a default.
+     *
+     * ``${ACTIVEMQ_PASSWORD:secret}`` reads as referenced and is ``secret``
+     * for whoever runs the system without setting the name, so the credential
+     * is in the repository after all. Catches a rule that judges every
+     * placeholder clean - and the fact carries no default, so the check can
+     * only ask that one exists.
+     */
+    private def static void aReferencedCredentialWithADefaultIsTheSmell() {
+        val result = judgeCredentials("/credentials.operation")
+        val finding = result.findings.findFirst[node == "DefaultedContainer"]
+
+        check("a placeholder with a default is a finding", finding !== null, true)
+        check("the reason says why", finding?.reason?.contains("carries a default"), true)
+        check("and names what the placeholder references",
+            finding?.reason?.contains("ACTIVEMQ_PASSWORD"), true)
+        check("it is not reported as referenced as well",
+            result.referenced.exists[contains("DefaultedContainer")], false)
+        check("its cause is the store, as for a literal",
+            finding?.rootCauseId, "credential:broker")
+    }
+
+    /**
+     * A credential-shaped property with no value at all.
+     *
+     * Neither a finding nor clean: an empty password is a real default on some
+     * stores and a value supplied elsewhere on others. Catches a rule with two
+     * outcomes, which would have to call this one of them.
+     */
+    private def static void anEmptyCredentialIsNotDecidable() {
+        val result = judgeCredentials("/credentials.operation")
+
+        check("an empty credential is no finding",
+            result.findings.exists[node == "EmptyContainer"], false)
+        check("and not clean either",
+            result.referenced.exists[contains("EmptyContainer")], false)
+        check("it is undecided, with the reason",
+            result.undecided.exists[contains("EmptyContainer") && contains("no value at all")],
+            true)
+    }
+
+    /**
+     * A credential declared only under a profile.
+     *
+     * Catches a rule that drops it. A credential in
+     * ``application-test.properties`` is in the repository too; whether it
+     * guards anything is the reader's judgement, so the profile is named.
+     */
+    private def static void aCredentialUnderAProfileIsReportedWithIt() {
+        val result = judgeCredentials("/credentials.operation")
+        val finding = result.findings.findFirst[node == "ProfiledContainer"]
+
+        check("a credential under a profile is still a finding", finding !== null, true)
+        check("and the finding names the profile", finding?.profile, "test")
+    }
+
+    /**
+     * A service carrying no credential fact.
+     *
+     * Counted apart from the clean ones, and this is the check that keeps the
+     * result honest: a service that holds no credential and a service whose
+     * configuration was never read are indistinguishable in the models. The
+     * Risk Management server of Lakeside Mutual is the second kind.
+     */
+    private def static void aServiceWithNoCredentialFactIsCountedApart() {
+        val result = judgeCredentials("/credentials.operation")
+
+        check("a service with no credential fact is not judged",
+            result.unexamined.exists[startsWith("UnexaminedContainer")], true)
+        check("it is not counted as clean",
+            result.referenced.exists[contains("UnexaminedContainer")], false)
+        check("and not as a finding",
+            result.findings.exists[node == "UnexaminedContainer"], false)
+        check("the infrastructure node is the other one, its configuration being its own",
+            result.unexamined.exists[startsWith("Broker") && contains("infrastructure")], true)
+        check("and those are all of them", result.unexamined.size, 2)
+
+        val nothing = new HardcodedSecretsDetector().detect(null)
+        check("a run without an operation model judges no credential",
+            nothing.findings.size + nothing.referenced.size + nothing.undecided.size, 0)
+        check("and says so rather than reading as clean",
+            nothing.problems.exists[contains("No operation model")], true)
+    }
+
+    /**
+     * Four findings over two services reduce to two causes.
+     *
+     * The cause is the store, not the property and not the service: moving
+     * every database password of a system into a secret store is one piece of
+     * work however many services declare one. Catches grouping by service,
+     * which would make every service its own repair.
+     */
+    private def static void credentialFindingsGroupByTheirStore() {
+        val result = judgeCredentials("/credentials.operation")
+
+        check("five findings over the fixture", result.findings.size, 5)
+        check("from three causes", result.byRootCause.size, 3)
+        check("the database credentials are one cause",
+            result.byRootCause.get("credential:database")?.size, 3)
+        check("the API key is the other",
+            result.byRootCause.get("credential:apiKey")?.size, 1)
+        check("the defaulted broker credential is the third",
+            result.byRootCause.get("credential:broker")?.size, 1)
+        check("four nodes ship a credential stated in the repository",
+            result.nodesAffected, 4)
+    }
+
+    /**
+     * The report quotes the property and never a value.
+     *
+     * The hard rule of this fact, checked where it would be broken: the fact
+     * carries no value, so a report cannot print one - and a later field that
+     * did would be caught here rather than after the report was published.
+     */
+    private def static void theReportNamesTheCredentialAndNotItsValue() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.services") as Path
+        ])
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.operation") as Path
+        ])
+        val report = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new HardcodedSecretsDetector().detect(deployment), graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + HardcodedSecretsDetector.SMELL), true)
+        check("it names the refactoring the paper suggests",
+            report.contains("Encrypt Secrets at Rest"), true)
+        check("it names the property", report.contains("spring.datasource.password"), true)
+        check("it says what has to change", report.contains("credential:database"), true)
+        check("and it states that no value is reported",
+            report.contains("names a property and never its value"), true)
+    }
+
+    /**
+     * The two detectors read the two models of one system, and neither
+     * disturbs the other.
+     *
+     * Catches a report that drops one smell's section when the other has
+     * nothing, and a detector that reports a service as unjudged because the
+     * facts it reads are the other one's - the channel facts sit on the
+     * services, the credential facts on the nodes that deploy them.
+     */
+    private def static void bothSmellsAreJudgedFromOneGraph() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.services") as Path
+        ])
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/credentials.operation") as Path
+        ])
+        val channels = new NonSecuredCommunicationDetector().detect(graph)
+        val credentials = new HardcodedSecretsDetector().detect(deployment)
+
+        check("no channel of the credential fixture is a §3.7 finding",
+            channels.findings.size, 0)
+        check("every one of its services carries no channel fact",
+            channels.unjudged.size, 7)
+        check("while the credential detection judges every fact of the six nodes that carry one",
+            credentials.findings.size + credentials.referenced.size
+                + credentials.undecided.size, 7)
+        check("and counts the seventh container and the infrastructure node as unexamined",
+            credentials.unexamined.size, 2)
+        check("a report of a channel-only run still omits the credential section",
+            new SmellReport().write(channels, graph)
+                .contains(HardcodedSecretsDetector.SMELL), false)
+    }
+
+    /**
+     * The verdict the operation model editor and the command line share.
+     *
+     * Tested against the rule directly, plain values in and verdict out, which
+     * is the property that lets the two halves share it. Catches a rule that
+     * judges every placeholder clean, or an unknown form as clean.
+     */
+    private def static void credentialVerdictsAreSharedWithTheEditor() {
+        val literal = CredentialVerdict.of("literal", null, "database", null)
+        check("a literal is the smell", literal.smell, true)
+        check("and the reason names the store", literal.reason.contains("database"), true)
+
+        val referenced = CredentialVerdict.of("placeholder", null, "database", "DB_PASSWORD")
+        check("a placeholder is not", referenced.smell, false)
+        check("it is referenced", referenced.outcome, CredentialVerdict.Outcome.REFERENCED)
+        check("and the reason names what it references",
+            referenced.reason.contains("DB_PASSWORD"), true)
+
+        val defaulted = CredentialVerdict.of("placeholder", "true", "broker", "ACTIVEMQ_PASSWORD")
+        check("a placeholder with a default is the smell", defaulted.smell, true)
+        check("and the reason says so", defaulted.reason.contains("carries a default"), true)
+
+        check("an empty value is undecided",
+            CredentialVerdict.of("empty", null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
+        check("so is a form no rule knows",
+            CredentialVerdict.of("encrypted", null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
+        check("and so is no form at all",
+            CredentialVerdict.of(null, null, "database", null).outcome,
+            CredentialVerdict.Outcome.UNDECIDED)
+    }
+
+    /**
+     * The §3.6 findings become one request per store, as the §3.7 ones
+     * become one per cause.
+     *
+     * Catches a request builder that groups by node, which would make every
+     * container its own repair, and one that drops the mechanism the user
+     * chose.
+     */
+    private def static void credentialFindingsBecomeOneRequestPerStore() {
+        val result = judgeCredentials("/credentials.operation")
+        val requests = RefactoringRequests.ofCredentials(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-hardcoded-secrets", "configtree")
+
+        check("one request per store, not per node or property", requests.size, 3)
+        check("every finding lands in a request",
+            requests.map[credentials.size].reduce[a, b | a + b], 5)
+        check("the database store's request carries its three nodes",
+            requests.findFirst[rootCauseId == "credential:database"].credentials.size, 3)
+        check("a request is valid without a channel finding", requests.forall[valid], true)
+        check("and knows it is about credentials", requests.forall[forCredentials], true)
+        check("it carries the mechanism the user chose",
+            requests.forall[mechanism == "configtree"], true)
+        check("a mechanism nobody knows falls back to the environment",
+            RefactoringRequests.ofCredentials(result, "/tmp/system", "a-skill", "carrier-pigeon")
+                .head.mechanism, SecretMechanism.ENVIRONMENT.id)
+        check("a request names the other stores as out of scope",
+            requests.forall[otherCauses.size == 2], true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(requests.head).contains("credential"), true)
+    }
+
+    /**
+     * The §3.6 prompt names the smell, the nodes, the mechanism and the
+     * recipe, and gets the §3.6 constraints rather than the TLS ones.
+     */
+    private def static void theCredentialPromptCarriesTheChosenMechanism() {
+        val result = judgeCredentials("/credentials.operation")
+        val request = RefactoringRequests.ofCredentials(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-hardcoded-secrets", "sops")
+            .findFirst[rootCauseId == "credential:database"]
+        val prompt = PromptBuilder.request(request)
+
+        check("the prompt is deterministic", prompt, PromptBuilder.request(request))
+        check("it names the skill", prompt.contains("resolve-hardcoded-secrets"), true)
+        check("it names the smell", prompt.contains(CredentialVerdict.SMELL), true)
+        check("and cites the paper", prompt.contains(CredentialVerdict.REFERENCE), true)
+        check("it names a node that ships the credential", prompt.contains("LiteralContainer"), true)
+        check("and the property, never a value", prompt.contains("spring.datasource.password"), true)
+        check("it names the mechanism", prompt.contains(SecretMechanism.SOPS.label), true)
+        check("and its recipe", prompt.contains("sops-age.md"), true)
+        check("it says the models carry no values", prompt.contains("no values"), true)
+        check("it forbids a default on the placeholder", prompt.contains("without hasDefault"), true)
+        check("it names the other stores as out of scope", prompt.contains("apiKey"), true)
+
+        val constraints = PromptBuilder.constraints(request)
+        check("the constraints are the credential ones", constraints.contains("committed file"), true)
+        check("they forbid a default", constraints.contains("DB_PASSWORD:sa"), true)
+        check("they demand both ends of a shared key", constraints.contains("BOTH ends"), true)
+        check("and bind the proposer to the chosen mechanism",
+            constraints.contains("mechanism the request names"), true)
+        check("a channel request still gets the TLS constraints",
+            PromptBuilder.constraints(new RefactoringRequest).contains("NoopHostnameVerifier"), true)
+    }
+
+    private def static CredentialResult judgeCredentials(String fixture) {
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + fixture) as Path
+        ])
+        return new HardcodedSecretsDetector().detect(deployment)
     }
 
     private def static void check(String what, Object actual, Object expected) {
@@ -862,6 +1194,12 @@ class SmellDetectionTest {
         check("a folder with a patch reads back", proposal !== null, true)
         check("and its base is the recorded one", proposal.base, "622632f")
         check("and its cause is the label", proposal.cause, "the connectors of CustomerCore")
+        check("a record without a smell line is a §3.7 one", proposal.forCredentials, false)
+        check("and its commit names that smell",
+            proposal.commitMessage.contains(
+                "§3.7, Non-Secured Service-to-Service Communications"), true)
+        check("and its subject carries a verb",
+            proposal.commitMessage.startsWith("Secure the connectors of CustomerCore\n"), true)
         check("and it is not verified without a verdict", proposal.verified, false)
         check("nor is it a partial repair without one", proposal.partialRepair, false)
 
@@ -875,6 +1213,27 @@ class SmellDetectionTest {
                 && mismatch.contains("8a73096"), true)
         check("and says what to do instead",
             mismatch !== null && mismatch.contains("Generate a new proposal"), true)
+
+        val credentials = Files.createTempDirectory("lemma-credential-proposal-test")
+        Files.write(credentials.resolve("patch.diff"),
+            "--- a/x\n+++ b/x\n+changed\n".bytes)
+        Files.write(credentials.resolve("model.txt"), '''
+        cause         credential:broker
+        label         the broker credentials, kept in the repository
+        findings      2
+        smell         Hardcoded secrets
+        mechanism     configtree (chosen by the user)
+        base          622632f
+        '''.toString.bytes)
+        val credential = RecordedProposal.at(credentials)
+        check("a record with a smell line reads it back", credential.smell, "Hardcoded secrets")
+        check("and is for credentials", credential.forCredentials, true)
+        check("and its commit names §3.6, not the §3.7 the template once hardcoded",
+            credential.commitMessage.contains("§3.6, Hardcoded secrets")
+                && !credential.commitMessage.contains("§3.7"), true)
+        check("and its subject says what moved where",
+            credential.commitMessage.startsWith(
+                "Move the broker credentials out of the repository\n"), true)
 
         val unknown = ProposalApplication.refusal(proposal, null, true)
         check("an unreadable target commit is refused",

@@ -25,10 +25,11 @@ run generates into a temporary folder and copies the technology models beside
 itself. Keep them in step by hand, or with `--update`, or an expected folder
 opened in Eclipse shows unresolved imports although the models are right.
 
-Note also what is **not** compared here: there are no `operation/` models in any
-expected folder, so nothing in this test exercises `deployment_base.technology`
-or the operation environments it declares. A change there has to be checked by
-generating a system's models and opening them.
+An `operation/architecture.operation` is generated and compared for a fixture
+whose `documents.json` holds the `operation` collection as well - today only
+`lakeside-mutual`. The other fixtures were recorded before the operation phase
+existed and generate none, so a change to `deployment_base.technology` or the
+operation environments it declares is exercised by that one system only.
 
 The technology models are also what decides which types and service aspects a
 generated model may refer to, which the generators read from the model itself.
@@ -62,8 +63,10 @@ A fixture holds exactly the documents the Microservice Reconstruction Framework
 writes into the collections `context` and `microservice`:
 
 ```json
-{ "context": [ … ], "microservice": [ … ] }
+{ "context": [ … ], "microservice": [ … ], "operation": [ … ] }
 ```
+
+`operation` is optional: a fixture without it generates no operation model.
 
 They can be exported from a MongoDB that MRF has filled, or produced without a
 database by transforming the reconstruction result with
@@ -86,7 +89,12 @@ uv run mrf -p Java Spring Communication -t <LakesideMutual>
 ```
 
 and the paths in the documents made relative to the system root so the fixture
-is machine independent.
+is machine independent. The `operation` documents were added on 2026-12-14
+from a full run (`-p Java Spring Communication Docker Protobuf Node`) at
+`357ca2d`, with `valueSource` relativised the same way; they carry the
+`ConfiguredCredential` facts of §3.6 on the containers, which is where the
+reconstruction attaches them, and the generated `operation/architecture.operation`
+guards that they reach the model with their values.
 
 The whole system rather than one service, because a fact about the communication
 between services only arises when both ends are in scope: run against

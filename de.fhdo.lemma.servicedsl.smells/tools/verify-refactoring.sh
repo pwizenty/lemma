@@ -16,6 +16,15 @@
 #              longer reach is one the unpatched system cannot reach either or
 #              one REFACTORING-NOTES.md declares
 #
+# A fifth gate runs for a credential cause only (§3.6, Hardcoded secrets):
+#
+#   5. secrets the patch states none of the values the baseline reported as
+#              literal. A credential moved from application.properties into a
+#              committed docker-compose.yml clears the finding - the
+#              reconstruction does not read the compose environment - and
+#              resolves nothing. The values are read from the unpatched tree
+#              and compared inside this script; none is printed or recorded.
+#
 # Gate 4 does not decide which lost channel is acceptable, because it cannot:
 # mutual TLS on a service's actuator endpoints does stop an admin server that
 # holds no client certificate from scraping them, and every proposal of this
@@ -194,8 +203,12 @@ generate_material() {
         command="$CERTS"
     else
         local generator
+        # Key material for a TLS refactoring, or the .env a credential
+        # refactoring moves the values into: both are what a tree needs to
+        # run and must not carry in the repository.
         generator="$(find "$tree" -maxdepth 2 \
-            \( -name 'generate*certificate*' -o -name 'generate*certs*' \) \
+            \( -name 'generate*certificate*' -o -name 'generate*certs*' \
+               -o -name 'generate*secret*' -o -name 'generate*env*' \) \
             -not -path '*/.git/*' 2>/dev/null | sort | head -1)"
         [[ -n "$generator" ]] && command="bash '$generator'"
     fi
@@ -278,12 +291,35 @@ echo "  extent: $EXTENT"
 echo
 
 # ---------------------------------------------------------------- gate 3 (before)
+# Which cause this proposal was asked to resolve. A falling total is a weak
+# condition: it holds while the addressed cause still has findings, and it
+# also holds if the reconstruction simply stopped seeing a channel. The id
+# lets the gate ask the stronger question - does THIS cause still appear -
+# so the record's own statement of intent is what the gate is measured
+# against.
+# Only a real cause id counts. A record may carry prose there - the
+# ablation's says "(none given ...)" - and a gate that took the first word
+# regardless would announce a cause of "(none" and check for it.
+CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential):/ { print $2; exit }' \
+    "$PROPOSAL/model.txt" 2>/dev/null)"
+
+# Which count the smell gate reads. The report counts §3.7 under "Findings",
+# one per channel, and §3.6 under its own row, one per property; a credential
+# cause is measured against the second, or a patch that moved every secret
+# would be judged by a number it cannot move.
+COUNT_ROW='| Findings |'
+CREDENTIAL_CAUSE=0
+if [[ "$CAUSE" == credential:* ]]; then
+    COUNT_ROW='| Credentials kept in the repository |'
+    CREDENTIAL_CAUSE=1
+fi
+
 BEFORE=""
 if [[ "$SKIP_SMELL" == 0 ]]; then
     BEFORE_REPORT="$(mktemp -t lemma-before)"
     if "$BUNDLE/tools/detect-smells.sh" "$MODELS" --report "$BEFORE_REPORT" > /dev/null 2>&1 \
         || [[ $? -eq 1 ]]; then
-        BEFORE="$(grep -m1 '^| Findings |' "$BEFORE_REPORT" | tr -dc '0-9')"
+        BEFORE="$(grep -m1 -F "$COUNT_ROW" "$BEFORE_REPORT" | tr -dc '0-9')"
     fi
     if [[ -z "$BEFORE" ]]; then
         skip "baseline" "the finding count could not be read before patching"
@@ -292,17 +328,6 @@ if [[ "$SKIP_SMELL" == 0 ]]; then
         echo "  baseline: $BEFORE finding(s) before the patch"
     fi
 
-    # Which cause this proposal was asked to resolve. A falling total is a weak
-    # condition: it holds while the addressed cause still has findings, and it
-    # also holds if the reconstruction simply stopped seeing a channel. The id
-    # lets the gate ask the stronger question - does THIS cause still appear -
-    # so the record's own statement of intent is what the gate is measured
-    # against.
-    # Only a real cause id counts. A record may carry prose there - the
-    # ablation's says "(none given ...)" - and a gate that took the first word
-    # regardless would announce a cause of "(none" and check for it.
-    CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker):/ { print $2; exit }' \
-        "$PROPOSAL/model.txt" 2>/dev/null)"
     if [[ -n "$CAUSE" ]]; then
         BEFORE_CAUSE="$(grep -c -F "(\`$CAUSE\`)" "$BEFORE_REPORT" 2>/dev/null || true)"
         if [[ "$BEFORE_CAUSE" == 0 ]]; then
@@ -316,10 +341,71 @@ if [[ "$SKIP_SMELL" == 0 ]]; then
     fi
 fi
 
+# ---------------------------------------------------------------- gate 5: secrets
+#
+# For a credential cause: the values the baseline reported as literal, read
+# from the unpatched tree, must not appear on any line the patch adds. The
+# finding clears when application.properties holds a placeholder; whether the
+# value went into a gitignored .env or into a committed docker-compose.yml is
+# invisible to the reconstruction, and only this gate tells the two apart.
+#
+# The values never leave this function: they are written to a temporary file
+# with the property they belong to, compared, and the file is removed. What
+# is reported is the property, never the value.
+#
+# A literal is matched as the whole value of an assignment - `=sa`, `: sa`,
+# `"sa"` - not as a substring, or every added line containing "sa" would fail
+# the gate. Properties files and YAML are read; a value a system keeps
+# elsewhere is not found, and the gate says what it read.
+secrets_gate() {
+    local tree="$1" patch="$2" report="$3"
+    local properties values property value hits=()
+    properties="$(awk -F'|' '/^\| [^|]+ \| `[^`]+` \| [^|]+ \| [^|]+ \|$/ {
+                      gsub(/[` ]/, "", $3); print $3 }' "$report" | sort -u)"
+    if [[ -z "$properties" ]]; then
+        skip "secrets" "the baseline names no credential property to look for"
+        return
+    fi
+    values="$(mktemp -t lemma-values)"
+    while IFS= read -r property; do
+        # The property as the sources state it: `name=value`, `name = value`,
+        # or `name: value` in YAML. The first match per property is enough.
+        grep -rhoE --include='application*.properties' --include='application*.yml' \
+            --include='application*.yaml' \
+            "^[[:space:]]*${property//./\\.}[[:space:]]*[=:][[:space:]]*.+$" "$tree" 2>/dev/null \
+            | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]+$//' \
+            | grep -vE '^\$\{' | head -1 \
+            | sed "s|^|$property	|" >> "$values"
+    done <<< "$properties"
+    if [[ ! -s "$values" ]]; then
+        rm -f "$values"
+        skip "secrets" "none of the reported properties holds a literal in the unpatched tree, so nothing could be looked for"
+        return
+    fi
+    while IFS=$'\t' read -r property value; do
+        [[ -z "$value" ]] && continue
+        local escaped
+        escaped="$(printf '%s' "$value" | sed -E 's/[][\\.*^$+?(){}|/]/\\&/g')"
+        if grep -qE "^\+[^+].*[=:][[:space:]]*[\"']?${escaped}[\"']?[[:space:]]*$" "$patch"; then
+            hits+=("$property")
+        fi
+    done < "$values"
+    rm -f "$values"
+    if (( ${#hits[@]} > 0 )); then
+        fail "secrets" "the patch states the value of ${hits[*]} on a line it adds; a credential moved into a committed file is the smell one file out"
+    else
+        pass "secrets: no value the baseline reported as literal appears on a line the patch adds"
+    fi
+}
+
 # ---------------------------------------------------------------- gate 1: clean
 CLEAN="$(mktemp -d -t lemma-clean)"
 rm -rf "$CLEAN"
 if git -C "$SOURCE" worktree add --detach "$CLEAN" "$BASE" > /dev/null 2>&1; then
+    if [[ "$CREDENTIAL_CAUSE" == 1 && "$SKIP_SMELL" == 0 ]]; then
+        # Before the patch is applied: the values are the unpatched tree's.
+        secrets_gate "$CLEAN" "$PATCH" "$BEFORE_REPORT"
+    fi
     if git -C "$CLEAN" apply "$PATCH" > /dev/null 2>&1; then
         CLEAN_LOG="$(mktemp -t lemma-clean-build)"
         build_all "$CLEAN" "$CLEAN_LOG"; CLEAN_STATUS=$?
@@ -385,7 +471,7 @@ else
         AFTER_REPORT="$(mktemp -t lemma-after)"
         "$BUNDLE/tools/detect-smells.sh" "$AFTER_MODELS" --report "$AFTER_REPORT" \
             > /dev/null 2>&1
-        AFTER="$(grep -m1 '^| Findings |' "$AFTER_REPORT" | tr -dc '0-9')"
+        AFTER="$(grep -m1 -F "$COUNT_ROW" "$AFTER_REPORT" | tr -dc '0-9')"
         AFTER_CAUSE=0
         if [[ -n "${CAUSE:-}" ]]; then
             AFTER_CAUSE="$(grep -c -F "(\`$CAUSE\`)" "$AFTER_REPORT" 2>/dev/null || true)"

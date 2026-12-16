@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import de.fhdo.lemma.reconstruction.domain.Context
 import de.fhdo.lemma.reconstruction.domain.LemmaDomainGenerator
 import de.fhdo.lemma.reconstruction.io.ReconstructionModelWriter
+import de.fhdo.lemma.reconstruction.operation.LemmaOperationGenerator
+import de.fhdo.lemma.reconstruction.operation.OperationNode
 import de.fhdo.lemma.reconstruction.service.LemmaServiceGenerator
 import de.fhdo.lemma.reconstruction.service.Microservice
 import java.nio.charset.StandardCharsets
@@ -35,6 +37,8 @@ import java.util.stream.Collectors
  *   fixtures/&lt;system&gt;/documents.json        the input, exported from MRF
  *   expected/&lt;system&gt;/domain/*.data         the accepted domain models
  *   expected/&lt;system&gt;/service/*.services    the accepted service models
+ *   expected/&lt;system&gt;/operation/*.operation the accepted operation model, where the
+ *                                              fixture holds operation documents
  *   expected/&lt;system&gt;/technology/*.technology  copied, not compared
  * </pre>
  *
@@ -57,6 +61,12 @@ class ReconstructionRegressionTest {
      * The generators build their imports from the same name.
      */
     static val TECHNOLOGY_FOLDER = "technology"
+
+    /**
+     * Name of the generated operation model, as the wizard and the headless
+     * reconstruction name it.
+     */
+    static val OPERATION_MODEL_NAME = "architecture"
 
     def static void main(String[] args) {
         val arguments = Arrays.asList(args)
@@ -147,6 +157,19 @@ class ReconstructionRegressionTest {
                 TECHNOLOGY_FOLDER, microservices)
             ReconstructionModelWriter.writeServiceModel(model, target)
         ]
+
+        // The operation model, for a fixture that holds the operation
+        // documents. All nodes of a system go into one model, as the wizard
+        // writes it. A fixture recorded before the operation phase existed
+        // holds none and generates none, so its expected folder stays as it is.
+        val nodes = newArrayList
+        documents.get("operation")?.forEach[
+            nodes.add(MAPPER.treeToValue(it, OperationNode))
+        ]
+        if (!nodes.empty) {
+            val model = new LemmaOperationGenerator().generateModelFrom(nodes, TECHNOLOGY_FOLDER)
+            ReconstructionModelWriter.writeOperationModel(model, OPERATION_MODEL_NAME, target)
+        }
     }
 
     /**

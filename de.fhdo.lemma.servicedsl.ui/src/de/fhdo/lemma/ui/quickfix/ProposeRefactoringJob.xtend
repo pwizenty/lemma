@@ -111,8 +111,11 @@ resolved.'''.toString)
             if (plugin === null) {
                 return "<the skill could not be located>"
             }
-            val skill = plugin.resolve("skills")
-                .resolve("resolve-non-secured-communication").resolve("SKILL.md")
+            // The skill the request names, after the plugin prefix: one
+            // skill per smell, and the record has to hold the one that ran.
+            val qualified = request.skill ?: "resolve-non-secured-communication"
+            val name = qualified.substring(qualified.lastIndexOf(":") + 1)
+            val skill = plugin.resolve("skills").resolve(name).resolve("SKILL.md")
             return if (Files.exists(skill))
                 new String(Files.readAllBytes(skill), StandardCharsets.UTF_8)
             else

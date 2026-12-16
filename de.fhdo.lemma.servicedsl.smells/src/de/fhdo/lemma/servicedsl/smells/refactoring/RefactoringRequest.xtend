@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.CredentialFinding
 import de.fhdo.lemma.servicedsl.smells.Finding
 import java.util.List
 import org.eclipse.xtend.lib.annotations.Accessors
@@ -31,11 +32,25 @@ class RefactoringRequest {
     String rootCauseLabel
 
     /**
-     * Every finding this cause explains. Never empty - a request without a
-     * finding has nothing to resolve.
+     * Every channel finding this cause explains, for a §3.7 request. Empty
+     * for a §3.6 one, whose findings are [[credentials]]. One of the two is
+     * never empty - a request without a finding has nothing to resolve.
      */
     @Accessors
     val List<Finding> findings = newLinkedList
+
+    /**
+     * Every credential finding this cause explains, for a §3.6 request.
+     */
+    @Accessors
+    val List<CredentialFinding> credentials = newLinkedList
+
+    /**
+     * Where the values go, for a §3.6 request: the id of a
+     * [[SecretMechanism]], chosen by the user. Null for a §3.7 request.
+     */
+    @Accessors
+    String mechanism
 
     /**
      * The checked-out system the patch is for. The proposer works in a
@@ -84,6 +99,22 @@ class RefactoringRequest {
     String base
 
     def boolean isValid() {
-        return !findings.empty && !rootCauseId.nullOrEmpty && !sourceRoot.nullOrEmpty
+        return (!findings.empty || !credentials.empty) && !rootCauseId.nullOrEmpty
+            && !sourceRoot.nullOrEmpty
+    }
+
+    /**
+     * Whether this request is about credentials rather than channels, which
+     * decides the constraints and the prompt it is turned into.
+     */
+    def boolean isForCredentials() {
+        return !credentials.empty
+    }
+
+    /**
+     * How many findings it carries, whichever kind.
+     */
+    def int findingCount() {
+        return findings.size + credentials.size
     }
 }

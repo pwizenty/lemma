@@ -1,6 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 
 /**
  * Turns a [[RefactoringRequest]] into the two texts a proposer is given.
@@ -68,9 +69,70 @@ class PromptBuilder {
     }
 
     /**
+     * The constraints that fit a request: a credential request gets the §3.6
+     * ones, every other the §3.7 ones.
+     */
+    static def String constraints(RefactoringRequest request) {
+        return if (request !== null && request.forCredentials) credentialConstraints else constraints
+    }
+
+    /**
+     * The invariant constraints of a §3.6 proposal.
+     *
+     * Earned on the sample as the §3.7 ones were: a value moved into a
+     * committed compose file clears the finding and resolves nothing, so the
+     * verifying toolchain greps the patch for every value the baseline
+     * reported; a default on the placeholder is the smell again; and a test
+     * that reads the secret from a file passes in the worktree and fails on
+     * a clean checkout.
+     */
+    static def String credentialConstraints() {
+        return '''
+        You are resolving a security smell in a microservice system, inside a
+        throwaway git worktree. Hard constraints, which override anything else:
+
+        - Change application-level configuration, code and the compose file
+          only. Never Kubernetes manifests, never a service mesh: the verifying
+          toolchain does not read manifests, so a change there cannot be shown
+          to work.
+        - Never write a credential value into any committed file: not
+          docker-compose.yml, not .env.example, not a test resource, not a
+          comment, not REFACTORING-NOTES.md. The verifying toolchain greps your
+          patch for every value the baseline reported as literal.
+        - A placeholder for a credential carries no default. ${DB_PASSWORD:sa}
+          is the smell again.
+        - Move BOTH ends of a shared credential: the service that checks an
+          API key and every service that sends it reference the same secret.
+        - Never weaken a credential check or a credential to make a test pass:
+          no empty password, no disabled check, no permitAll.
+        - Never edit a .services, .data or .operation file. They are
+          reconstructed output, not input.
+        - Never disable a test or weaken an assertion. Giving a test its value
+          through its own test properties is allowed and expected.
+        - The test suite must still pass on a CLEAN CHECKOUT of your patch,
+          with no .env and no secret file present. You cannot see this from
+          inside this worktree, because the files are already here.
+        - Commit no secret file. Commit the script that generates or decrypts
+          it and add the output to .gitignore.
+        - Use the mechanism the request names and no other. Each one adds
+          infrastructure the verification has to bring up, and the choice is
+          the user's.
+        - Stay inside this worktree.
+
+        Work autonomously. Do not ask questions; make the reasonable choice and
+        record it in REFACTORING-NOTES.md at the repository root, listing what
+        you changed, what you assumed, which names you introduced and which
+        service reads each, and anything you could not verify.
+        '''.toString
+    }
+
+    /**
      * The request itself: this cause, its findings, and what is out of scope.
      */
     static def String request(RefactoringRequest request) {
+        if (request.forCredentials) {
+            return credentialRequest(request)
+        }
         val first = request.findings.head
         return '''
         Use the skill «request.skill».
@@ -119,6 +181,75 @@ class PromptBuilder {
 
         The literature's refactoring for this smell is: «first.refactoring».
         «ENDIF»
+        '''.toString
+    }
+
+    /**
+     * A §3.6 request: the nodes that ship a credential of one store, the
+     * mechanism the user chose, and what is out of scope.
+     */
+    private static def String credentialRequest(RefactoringRequest request) {
+        val mechanism = SecretMechanism.of(request.mechanism)
+        return '''
+        Use the skill «request.skill».
+
+        ## Finding
+
+        Security smell: «CredentialVerdict.SMELL» («CredentialVerdict.REFERENCE»).
+
+        «request.credentials.size» finding(s) of this system share one cause:
+        **«request.rootCauseLabel»**. Resolve the cause, which means every
+        credential below leaves the repository: the configuration keeps a
+        placeholder with no default, and the deployment supplies the value.
+
+        ## The facts, as the reconstructed LEMMA operation model states them
+
+        «FOR credential : request.credentials»
+        **«credential.node»**: `«credential.property»` («credential.kind»«IF !credential.profile.nullOrEmpty», profile «credential.profile»«ENDIF»)
+        «IF !credential.reason.nullOrEmpty»
+        Judged: «credential.reason»
+        «ENDIF»
+        «FOR item : credential.evidence»
+            «item»
+        «ENDFOR»
+
+        «ENDFOR»
+        The models carry no file paths and no values by design. Locate the
+        configuration from what each node deploys, and read the value there.
+        Two nodes built from one module share one configuration file; one
+        change resolves both.
+
+        ## Mechanism
+
+        Move the values into: **«mechanism.label»** (`«mechanism.id»`).
+        «mechanism.description»
+
+        Follow the skill's base recipes and then `references/«mechanism.recipe»`.
+        Do not choose a different mechanism.
+
+        ## Scope
+
+        This cause only: «request.rootCauseLabel».
+        «IF !request.otherCauses.empty»
+
+        Do NOT touch the following, which are separate causes handled by their
+        own proposals:
+        «FOR other : request.otherCauses»
+        - «other»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Done when
+
+        - every credential above reconstructs as a ConfiguredCredential with
+          valueForm = "placeholder" and without hasDefault
+        - no value the repository stated before appears in any committed file
+        - every affected service still compiles
+        - the test suite still passes on a clean checkout of your patch, with
+          no .env and no secret file present
+        - the system starts with the values supplied through «mechanism.label»
+
+        The literature's refactoring for this smell is: «CredentialVerdict.REFACTORING».
         '''.toString
     }
 }

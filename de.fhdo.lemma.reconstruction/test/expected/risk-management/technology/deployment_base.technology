@@ -72,5 +72,29 @@ technology DeploymentBase {
             string ^version;
             string name;
         }
+
+        // One credential-shaped configuration property of the service a node
+        // deploys, and whether its value is in the repository or referenced
+        // from the environment. The facts for Hardcoded secrets, §3.6 of
+        // Ponce et al. (2022), on the node rather than on the microservice:
+        // the configuration file is what the container ships, and the secret
+        // store the refactoring moves a value into is a deployment concern.
+        //
+        // valueForm is the field the whole smell turns on - a literal is the
+        // finding, a placeholder is not, empty is neither - and hasDefault
+        // says that a placeholder states a default in the repository. The
+        // value itself is deliberately absent: a model that repeated the
+        // password would publish it into one more place. kind is what a
+        // report groups by, because the refactoring acts per store.
+        //
+        // Not <singleval>: a container ships several credentials.
+        aspect ConfiguredCredential for containers, infrastructure {
+            string property;
+            string kind;
+            string valueForm;
+            string placeholder;
+            string hasDefault;
+            string profile;
+        }
     }
 }

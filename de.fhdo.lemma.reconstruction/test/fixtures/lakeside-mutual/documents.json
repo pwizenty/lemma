@@ -6402,5 +6402,405 @@
         }
       ]
     }
+  ],
+  "operation": [
+    {
+      "qualified_name": "AppContainer",
+      "name": "AppContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [
+        {
+          "name": "CustomerCore",
+          "qualified_name": "com.lakesidemutual.customercore.CustomerCore"
+        }
+      ],
+      "depends_on": [],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "app"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-core",
+            "serverPort": "8110"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "apikey.validkeys",
+            "kind": "apiKey",
+            "valueForm": "literal",
+            "valueSource": "customer-core/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.datasource.password",
+            "kind": "database",
+            "valueForm": "literal",
+            "valueSource": "customer-core/src/main/resources/application.properties"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "CustomerCoreContainer",
+      "name": "CustomerCoreContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [
+        {
+          "name": "CustomerCore",
+          "qualified_name": "com.lakesidemutual.customercore.CustomerCore"
+        }
+      ],
+      "depends_on": [],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "customer-core"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-core",
+            "serverPort": "8110"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "apikey.validkeys",
+            "kind": "apiKey",
+            "valueForm": "literal",
+            "valueSource": "customer-core/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.datasource.password",
+            "kind": "database",
+            "valueForm": "literal",
+            "valueSource": "customer-core/src/main/resources/application.properties"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "CustomerManagementBackendContainer",
+      "name": "CustomerManagementBackendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [
+        {
+          "name": "CustomerManagement",
+          "qualified_name": "com.lakesidemutual.customermanagement.CustomerManagement"
+        }
+      ],
+      "depends_on": [
+        "CustomerCoreContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "customer-management-backend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-management-backend",
+            "serverPort": "8100"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "apikey.value",
+            "kind": "apiKey",
+            "valueForm": "literal",
+            "valueSource": "customer-management-backend/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.datasource.password",
+            "kind": "database",
+            "valueForm": "literal",
+            "valueSource": "customer-management-backend/src/main/resources/application.properties"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "CustomerManagementFrontendContainer",
+      "name": "CustomerManagementFrontendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "nginx:stable-alpine",
+      "deployed_services": [],
+      "depends_on": [
+        "CustomerManagementBackendContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "customer-management-frontend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-management-frontend"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "CustomerSelfServiceBackendContainer",
+      "name": "CustomerSelfServiceBackendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [
+        {
+          "name": "CustomerSelfService",
+          "qualified_name": "com.lakesidemutual.customerselfservice.CustomerSelfService"
+        }
+      ],
+      "depends_on": [
+        "CustomerCoreContainer",
+        "PolicyManagementBackendContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "customer-self-service-backend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-self-service-backend",
+            "serverPort": "8080"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "apikey.value",
+            "kind": "apiKey",
+            "valueForm": "literal",
+            "valueSource": "customer-self-service-backend/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.activemq.password",
+            "kind": "broker",
+            "valueForm": "literal",
+            "valueSource": "customer-self-service-backend/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.datasource.password",
+            "kind": "database",
+            "valueForm": "literal",
+            "valueSource": "customer-self-service-backend/src/main/resources/application.properties"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "CustomerSelfServiceFrontendContainer",
+      "name": "CustomerSelfServiceFrontendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "nginx:stable-alpine",
+      "deployed_services": [],
+      "depends_on": [
+        "CustomerSelfServiceBackendContainer",
+        "CustomerManagementBackendContainer",
+        "PolicyManagementBackendContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "customer-self-service-frontend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "customer-self-service-frontend"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "PolicyManagementBackendContainer",
+      "name": "PolicyManagementBackendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [
+        {
+          "name": "PolicyManagement",
+          "qualified_name": "com.lakesidemutual.policymanagement.PolicyManagement"
+        }
+      ],
+      "depends_on": [
+        "CustomerCoreContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "policy-management-backend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "policy-management-backend",
+            "serverPort": "8090"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "apikey.value",
+            "kind": "apiKey",
+            "valueForm": "literal",
+            "valueSource": "policy-management-backend/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.activemq.password",
+            "kind": "broker",
+            "valueForm": "literal",
+            "valueSource": "policy-management-backend/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "ConfiguredCredential",
+          "values": {
+            "property": "spring.datasource.password",
+            "kind": "database",
+            "valueForm": "literal",
+            "valueSource": "policy-management-backend/src/main/resources/application.properties"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "PolicyManagementFrontendContainer",
+      "name": "PolicyManagementFrontendContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "nginx:stable-alpine",
+      "deployed_services": [],
+      "depends_on": [
+        "PolicyManagementBackendContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "policy-management-frontend"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "policy-management-frontend"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "Proxy",
+      "name": "Proxy",
+      "node_type": "INFRASTRUCTURE",
+      "operation_environment": "nginx",
+      "deployed_services": [],
+      "depends_on": [],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "proxy"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "RiskManagementServerContainer",
+      "name": "RiskManagementServerContainer",
+      "node_type": "CONTAINER",
+      "operation_environment": "node:16",
+      "deployed_services": [
+        {
+          "name": "RiskManagement",
+          "qualified_name": "riskmanagement.RiskManagement"
+        }
+      ],
+      "depends_on": [
+        "PolicyManagementBackendContainer"
+      ],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "risk-management-server"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "risk-management",
+            "serverPort": "50051"
+          }
+        }
+      ]
+    },
+    {
+      "qualified_name": "SpringBootAdmin",
+      "name": "SpringBootAdmin",
+      "node_type": "INFRASTRUCTURE",
+      "operation_environment": "openjdk:21-slim-buster",
+      "deployed_services": [],
+      "depends_on": [],
+      "data": [
+        {
+          "name": "ComposeService",
+          "values": {
+            "Name": "spring-boot-admin"
+          }
+        },
+        {
+          "name": "ServiceProperties",
+          "values": {
+            "springApplicationName": "spring-boot-admin",
+            "serverPort": "9000"
+          }
+        }
+      ]
+    }
   ]
 }

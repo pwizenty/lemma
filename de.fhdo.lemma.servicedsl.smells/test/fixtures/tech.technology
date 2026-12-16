@@ -40,5 +40,29 @@ technology smellTech {
             string credentialsConfigured;
             string transportSecurity;
         }
+
+    }
+
+    deployment technologies {
+        Kubernetes {
+            operation environments = "eclipse-temurin:21-jre" default;
+        }
+    }
+
+    infrastructure technologies {
+        Broker {
+            operation environments = "eclipse-temurin:21-jre" default;
+        }
+    }
+
+    operation aspects {
+        aspect ConfiguredCredential for containers, infrastructure {
+            string property;
+            string kind;
+            string valueForm;
+            string placeholder;
+            string hasDefault;
+            string profile;
+        }
     }
 }

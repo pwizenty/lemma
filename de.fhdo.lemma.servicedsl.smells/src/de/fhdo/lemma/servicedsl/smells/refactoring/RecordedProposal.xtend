@@ -1,5 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -81,6 +83,58 @@ class RecordedProposal {
 
     def String getCause() {
         return values.get("label") ?: values.get("cause")
+    }
+
+    /**
+     * The cause id as recorded, ``endpoint:CustomerCore`` or
+     * ``credential:database``; null when the record has none.
+     */
+    def String getCauseId() {
+        return values.get("cause")
+    }
+
+    /**
+     * The smell this proposal is for, as the record names it. Records written
+     * before the line existed are §3.7 ones, the only smell there was.
+     */
+    def String getSmell() {
+        return values.get("smell") ?: ChannelVerdict.SMELL
+    }
+
+    def boolean isForCredentials() {
+        return smell == CredentialVerdict.SMELL
+    }
+
+    /**
+     * The message of the commit that applies this proposal.
+     *
+     * Names the smell the record names, not a fixed one: the template once
+     * said §3.7 for every proposal and wrote that into a §3.6 commit. The
+     * subject carries a verb, so a log reads as work done rather than as a
+     * list of causes.
+     */
+    def String commitMessage() {
+        val section = if (forCredentials) "§3.6" else "§3.7"
+        return '''«subject»
+
+Resolves security smell «section», «smell» (Ponce et al. 2022).
+AI-authored proposal «folder.fileName», recorded with its prompt, the skill
+that produced it, and the model and cost.
+
+Not verified by this commit. A patch is not evidence that the smell is
+resolved.'''.toString
+    }
+
+    private def String subject() {
+        val label = cause
+        if (label.nullOrEmpty) {
+            return "Resolve a security smell"
+        }
+        if (forCredentials) {
+            val store = label.replaceFirst(",\\s*kept in the repository$", "")
+            return '''Move «store» out of the repository'''.toString
+        }
+        return '''Secure «label»'''.toString
     }
 
     def String getModel() {

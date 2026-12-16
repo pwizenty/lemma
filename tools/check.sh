@@ -33,6 +33,7 @@ ECLIPSE="${LEMMA_ECLIPSE:-/Applications/Eclipse DSL.app/Contents/Eclipse}"
 
 RECONSTRUCTION="$WORKSPACE/de.fhdo.lemma.reconstruction"
 EXTRACTOR="$WORKSPACE/de.fhdo.lemma.servicedsl.extractor"
+OPERATION_EXTRACTOR="$WORKSPACE/de.fhdo.lemma.operationdsl.extractor"
 SMELLS="$WORKSPACE/de.fhdo.lemma.servicedsl.smells"
 VALIDATION="$WORKSPACE/de.fhdo.lemma.servicedsl.smells.validation"
 DIAGRAM="$WORKSPACE/de.fhdo.lemma.servicedsl.diagram"
@@ -157,12 +158,12 @@ run_test() {
     (cd "$bundle" && java -cp "$bundle/.headless/classes:$classpath" "$test")
 }
 
-RECONSTRUCTION_CP="$(bundle_classpath "$RECONSTRUCTION" "$EXTRACTOR" "$RECONSTRUCTION")"
+RECONSTRUCTION_CP="$(bundle_classpath "$RECONSTRUCTION" "$EXTRACTOR" "$OPERATION_EXTRACTOR" "$RECONSTRUCTION")"
 SMELLS_CP="$(bundle_classpath "$SMELLS" "$VALIDATION" "$DIAGRAM" "$SMELLS")"
 
 if [[ "$BUILD_SOURCES" == 1 ]]; then
-    echo "Compiling the Xtend of the extractor and the reconstruction bundle..."
-    compile "$RECONSTRUCTION/.headless" "$RECONSTRUCTION_CP" "$EXTRACTOR" "$RECONSTRUCTION"
+    echo "Compiling the Xtend of the two extractors and the reconstruction bundle..."
+    compile "$RECONSTRUCTION/.headless" "$RECONSTRUCTION_CP" "$EXTRACTOR" "$OPERATION_EXTRACTOR" "$RECONSTRUCTION"
     echo "Compiling the Xtend of the rule, the reader and the detector..."
     compile "$SMELLS/.headless" "$SMELLS_CP" "$VALIDATION" "$DIAGRAM" "$SMELLS"
 fi

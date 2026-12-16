@@ -166,10 +166,17 @@ class OperationDslExtractor {
     }
 
     /**
-     * Extract an ImportedOperationAspect
+     * Extract an ImportedOperationAspect, with its single value or its
+     * property values where it has any
      */
     private def generate(ImportedOperationAspect aspect) {
-        '''«aspect.technology.name»::«aspect.aspect.getQualifiedNameParts(false, true).join(".")»;'''
+        val reference = '''«aspect.technology.name»::«aspect.aspect.getQualifiedNameParts(false, true).join(".")»'''
+        if (aspect.singlePropertyValue !== null)
+            '''«reference»(«aspect.singlePropertyValue.generate»);'''
+        else if (!aspect.values.empty)
+            '''«reference»(«aspect.values.map[generate].join(", ")»);'''
+        else
+            '''«reference»;'''
     }
 
     /**

@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import java.util.List
 
@@ -32,6 +33,37 @@ class RefactoringRequests {
             // What this request must not touch. Without it a proposer asked
             // about a connector may also "helpfully" convert the broker, and
             // the patch stops being reviewable as one change.
+            for (other : grouped.entrySet) {
+                if (other.key != group.key) {
+                    request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)
+                }
+            }
+            requests.add(request)
+        }
+        return requests
+    }
+
+    /**
+     * One request per credential cause, in the order the causes were first
+     * met, each carrying the mechanism the user chose.
+     *
+     * The cause is the store - every database password of the system is one
+     * repair - so a request holds every node that ships one, and names the
+     * other stores as out of scope.
+     */
+    static def List<RefactoringRequest> ofCredentials(CredentialResult result,
+        String sourceRoot, String skill, String mechanism) {
+        val requests = <RefactoringRequest>newLinkedList
+        val grouped = result.byRootCause
+
+        for (group : grouped.entrySet) {
+            val request = new RefactoringRequest
+            request.rootCauseId = group.key
+            request.rootCauseLabel = group.value.head?.rootCauseLabel ?: group.key
+            request.credentials.addAll(group.value)
+            request.sourceRoot = sourceRoot
+            request.skill = skill
+            request.mechanism = SecretMechanism.of(mechanism).id
             for (other : grouped.entrySet) {
                 if (other.key != group.key) {
                     request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)
