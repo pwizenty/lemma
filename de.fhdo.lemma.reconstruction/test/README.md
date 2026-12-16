@@ -94,7 +94,10 @@ from a full run (`-p Java Spring Communication Docker Protobuf Node`) at
 `357ca2d`, with `valueSource` relativised the same way; they carry the
 `ConfiguredCredential` facts of §3.6 on the containers, which is where the
 reconstruction attaches them, and the generated `operation/architecture.operation`
-guards that they reach the model with their values.
+guards that they reach the model with their values. The exposure facts of
+§3.2 - `NodeExposure`, `NodeRole` and `PublishedPort` on every node - were
+merged into the same documents on 2026-12-16 from a run at `622632f`, new
+facts only, `valueSource` relativised the same way.
 
 The whole system rather than one service, because a fact about the communication
 between services only arises when both ends are in scope: run against
