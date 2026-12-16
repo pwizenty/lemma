@@ -2,11 +2,12 @@
 
 **How to run it: [`docs/smell-resolution-guide.md`](../docs/smell-resolution-guide.md)** — the Eclipse route, the shell route, verification, and what to do when it goes wrong.
 
-Detects three smells of Ponce et al. (2022) in LEMMA models:
+Detects four smells of Ponce et al. (2022) in LEMMA models:
 **Non-Secured Service-to-Service Communications** (§3.7), from the channel
-facts, **Hardcoded secrets** (§3.6), from the credential facts, and
-**Insufficient access control** (§3.1), from the filter-chain facts. One run,
-one report, because all three read the same models. Select one or more `.services`
+facts, **Hardcoded secrets** (§3.6), from the credential facts,
+**Insufficient access control** (§3.1), from the filter-chain facts, and
+**Publicly accessible microservices** (§3.2), from the exposure facts of
+the deployment. One run, one report, because all four read the same models. Select one or more `.services`
 files, **Detect security smells** from the context menu, and a Markdown report
 lands beside the first of them and opens.
 
@@ -144,6 +145,39 @@ the version would report a Spring 6 system as open.
 Findings group by the **service** whose chain it is: closing the operations a
 chain leaves open and stating the exceptions as such is one piece of work
 however many doors are open.
+
+
+## What the exposure rule decides
+
+§3.2 is a microservice that should be reachable only from inside the
+application and can be invoked from outside it. The facts are the
+deployment's and sit in the **operation model**: on every node the
+reconstruction looked at, a `NodeExposure` (`published`, `internal`,
+`unresolved`), a `NodeRole` read from the Compose service and image names,
+and one `PublishedPort` per `ports:` or `expose:` entry. The rule judges
+**per node**, and the role is what lets it tell the refactoring from the
+smell: a reverse proxy on port 80 and a backend on 8080 look alike in a
+Compose file. The editor warns on the same nodes through
+`PubliclyAccessibleValidator`, and both decide with `ExposureVerdict`.
+
+| What the facts state | Outcome |
+|---|---|
+| published, and the role is `gateway`, `reverseProxy` or `frontend` | **reachable by design** - clean, and listed |
+| published on every interface (no `bindAddress`, or `0.0.0.0`), any other role | a **finding** |
+| published on the loopback interface only (`127.0.0.1`) | **reachable from the host alone** - clean, and listed |
+| internal: `expose:` only, or no mapping at all | judged clean |
+| unresolved: `network_mode: host`, or a mapping the reader could not read | **not decidable** |
+| no `NodeExposure` on the node | **not looked at**, counted apart |
+
+One cause per node, `exposure:<Node>`, because the Compose file states the
+mapping per node; the refactoring - Add an API Gateway - is nevertheless one
+change for the deployment, so one proposal carries every cause. The verdict
+is about the Compose deployment only, and it cannot tell two Compose files
+apart: a reverse proxy in a demonstration's own file reads as the
+deployment's entry point, which the skill checks before routing through it.
+A container the generator leaves out of the model - a frontend, which
+deploys no reconstructed microservice - is not judged; its published port
+is the remainder MRF's `exposure.md` states.
 
 ## What it found in Lakeside Mutual
 
