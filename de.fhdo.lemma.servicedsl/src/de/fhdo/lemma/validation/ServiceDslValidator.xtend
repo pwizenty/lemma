@@ -45,6 +45,7 @@ import de.fhdo.lemma.data.PrimitiveUnspecified
 // Composed so that the security smell rule stays out of this bundle: it lives
 // in de.fhdo.lemma.servicedsl.smells.validation, which requires only the
 // metamodels and therefore cycles with nothing.
+import de.fhdo.lemma.servicedsl.smells.validation.InsufficientAccessControlValidator
 import de.fhdo.lemma.servicedsl.smells.validation.NonSecuredCommunicationValidator
 import org.eclipse.xtext.validation.ComposedChecks
 
@@ -53,7 +54,7 @@ import org.eclipse.xtext.validation.ComposedChecks
  *
  * @author <a href="mailto:florian.rademacher@fh-dortmund.de">Florian Rademacher</a>
  */
-@ComposedChecks(validators = #[NonSecuredCommunicationValidator])
+@ComposedChecks(validators = #[NonSecuredCommunicationValidator, InsufficientAccessControlValidator])
 class ServiceDslValidator extends AbstractServiceDslValidator {
     @Inject
     ServiceDslQualifiedNameProvider nameProvider
