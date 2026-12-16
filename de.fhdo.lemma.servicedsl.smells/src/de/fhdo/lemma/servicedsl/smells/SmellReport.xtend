@@ -60,6 +60,33 @@ class SmellReport {
     }
 
     /**
+     * Write the report of a run that judged all four smells.
+     *
+     * @param result what the channel detection found
+     * @param credentials what the credential detection found
+     * @param access what the access-control detection found
+     * @param exposure what the exposure detection found
+     * @param graph the services it was found in
+     * @param unmodelled deployment nodes that deploy no reconstructed
+     *     microservice, from [[DeploymentCoverage]]
+     * @return the Markdown of the report
+     */
+    def String write(DetectionResult result, CredentialResult credentials,
+        AccessResult access, ExposureResult exposure, ServiceGraph graph,
+        List<String> unmodelled) {
+        this.credentials = credentials
+        this.access = access
+        this.exposure = exposure
+        return write(result, graph, unmodelled)
+    }
+
+    /**
+     * What the exposure detection found, empty for a run that did not judge
+     * it. Its section is left out when it holds nothing, as the others are.
+     */
+    var ExposureResult exposure = new ExposureResult
+
+    /**
      * What the access-control detection found, empty for a run that did not
      * judge it. Its section is left out when it holds nothing, as the
      * credential section is.
@@ -89,9 +116,9 @@ class SmellReport {
             # Security smells
 
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
-            «IF judgedCredentials || judgedAccess»
+            «IF judgedCredentials || judgedAccess || judgedExposure»
 
-            «IF judgedCredentials && judgedAccess»Three«ELSE»Two«ENDIF» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF».
+            «smellsJudged» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF»«IF judgedExposure»; the node rows count §3.2, one per node, from the operation model«ENDIF».
             «ENDIF»
 
             | | |
@@ -114,6 +141,15 @@ class SmellReport {
                 | Operations open on purpose | «access.declaredOpen.size» |
                 | Operations that could not be judged | «access.undecided.size» |
                 | Services with no access-control fact | «access.unexamined.size» |
+            «ENDIF»
+            «IF judgedExposure»
+                | Nodes reachable from outside | «exposure.findings.size» |
+                | Nodes reachable from outside by role | «exposure.byRole.size» |
+                | Nodes reachable from the host alone | «exposure.loopback.size» |
+                | Nodes publishing nothing | «exposure.internal.size» |
+                | Nodes whose exposure could not be judged | «exposure.undecided.size» |
+                | Nodes with no exposure fact | «exposure.unexamined.size» |
+                | Deployment nodes judged for exposure | «exposure.nodesJudged» |
             «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
@@ -337,6 +373,92 @@ class SmellReport {
 
                 «ENDIF»
             «ENDIF»
+            «IF judgedExposure»
+                ## «PubliclyAccessibleDetector.SMELL»
+
+                «PubliclyAccessibleDetector.REFERENCE». A microservice that should be reachable only from inside the application can be invoked from outside it. Suggested refactoring: **«PubliclyAccessibleDetector.REFACTORING»** - exactly one component reachable from outside, everything else only through it.
+
+                Judged per node of the deployment from what its Compose service publishes and what the node is for: a port bound on every interface of the host is the smell unless the node is the entry point by role - a gateway, a reverse proxy, a frontend. The verdict is about the Compose deployment only; a Kubernetes deployment of the same system is not read.
+
+                «IF exposure.findings.empty»
+                    No finding.«IF !exposure.undecided.empty» «exposure.undecided.size» node(s) below could not be judged.«ENDIF»«IF !exposure.unexamined.empty» «exposure.unexamined.size» node(s) carry no exposure fact at all, so nothing was judged for them.«ENDIF»
+
+                «ELSE»
+                    «exposure.findings.size» node(s) are reachable from outside the deployment and are not its entry point.«IF !exposure.hasGateway» The deployment has no gateway or reverse proxy among its published nodes, so the refactoring adds one.«ELSE» The deployment already has an entry point; the refactoring routes through it.«ENDIF»
+
+                    | Node | Role | Published | Deploys | Why |
+                    |---|---|---|---|---|
+                    «FOR finding : exposure.findings»
+                        | «finding.node» | «finding.role» | «finding.ports.join(", ")» | «IF finding.deploys.empty»-«ELSE»«finding.deploys.join(", ")»«ENDIF» | «finding.reason» |
+                    «ENDFOR»
+
+                    ### What has to change
+
+                    «exposure.findings.size» finding(s) come from «exposure.byRootCause.size» cause(s). A cause is one node's published ports, because that is where the Compose file states them; the refactoring is nevertheless one change for the deployment, and a proposal carries every cause.
+
+                    «FOR cause : exposure.byRootCause.entrySet»
+                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - «cause.value.head.ports.size» mapping(s)
+                    «ENDFOR»
+
+                    ### Evidence, as the models state it
+
+                    «FOR finding : exposure.findings»
+                        - **«finding.node»**
+                        «FOR item : finding.evidence»
+                            «"  "»- `«item»`
+                        «ENDFOR»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !exposure.byRole.empty»
+                    ### Reachable from outside by design
+
+                    Not findings: each of these is published because of what it is - the gateway, a reverse proxy, a frontend a browser loads. Listed because the paper's refactoring says this list should hold exactly one component, and whether it does is a review question.
+
+                    «FOR entry : exposure.byRole»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !exposure.loopback.empty»
+                    ### Reachable from the host alone
+
+                    Not findings: published on the loopback interface, so the host reaches them and the network does not. A development convenience, listed.
+
+                    «FOR entry : exposure.loopback»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !exposure.internal.empty»
+                    ### Publishing nothing
+
+                    «FOR entry : exposure.internal»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !exposure.undecided.empty»
+                    ### Could not be judged
+
+                    The facts in the models do not settle these. Reported rather than counted as internal, so a node in the host's network and a node that publishes nothing do not look alike.
+
+                    «FOR entry : exposure.undecided»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !exposure.unexamined.empty»
+                    ### No exposure fact at all
+
+                    These nodes of the deployment carry no `NodeExposure`. That is not a statement that they publish nothing: a node written by a reconstruction that did not read the Compose file's ports looks exactly the same in the models.
+
+                    «FOR entry : exposure.unexamined»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+            «ENDIF»
             «IF !unmodelled.empty»
                 ## Potential unmodelled clients
 
@@ -378,5 +500,22 @@ class SmellReport {
     private def boolean judgedAccess() {
         return !access.findings.empty || !access.guarded.empty || !access.declaredOpen.empty
             || !access.undecided.empty || !access.unexamined.empty
+    }
+
+    /**
+     * Whether the exposure detection ran at all, by the same rule.
+     */
+    private def boolean judgedExposure() {
+        return exposure.nodesJudged > 0 || !exposure.unexamined.empty
+    }
+
+    /**
+     * How many smells the run judged, as a word: the channel rule always,
+     * the others where they ran.
+     */
+    private def String smellsJudged() {
+        val count = 1 + (if (judgedCredentials) 1 else 0) + (if (judgedAccess) 1 else 0)
+            + (if (judgedExposure) 1 else 0)
+        return #["One", "Two", "Three", "Four"].get(count - 1)
     }
 }

@@ -77,15 +77,18 @@ class DetectSmellsHandler extends AbstractHandler {
             // The access-control facts sit on the services and their
             // operations, in the same graph the channel rule read.
             val access = new InsufficientAccessControlDetector().detect(graph)
+            // The exposure facts sit on the same nodes as the credential facts.
+            val exposure = new PubliclyAccessibleDetector().detect(deployment)
 
-            val report = new SmellReport().write(result, credentials, access, graph, emptyList)
+            val report = new SmellReport().write(result, credentials, access, exposure, graph,
+                emptyList)
             val target = java.nio.file.Path.of(files.head.location.toFile.parent,
                 '''«baseName(files.head.name)»«REPORT_SUFFIX».«REPORT_EXTENSION»'''.toString)
             Files.write(target, report.getBytes(StandardCharsets.UTF_8))
 
             val written = refresh(files.head, target.fileName.toString)
             written.open
-            report(shell, result, credentials, access, target.fileName.toString)
+            report(shell, result, credentials, access, exposure, target.fileName.toString)
         } catch (Exception exception) {
             MessageDialog.openError(shell, TITLE,
                 '''Nothing was detected: «exception.message»''')
@@ -143,17 +146,19 @@ class DetectSmellsHandler extends AbstractHandler {
     }
 
     private def void report(org.eclipse.swt.widgets.Shell shell, DetectionResult result,
-        CredentialResult credentials, AccessResult access, String file) {
+        CredentialResult credentials, AccessResult access, ExposureResult exposure, String file) {
         val summary = '''
             «result.findings.size» finding(s) of «NonSecuredCommunicationDetector.SMELL».
             «credentials.findings.size» finding(s) of «HardcodedSecretsDetector.SMELL».
             «access.findings.size» finding(s) of «InsufficientAccessControlDetector.SMELL».
+            «exposure.findings.size» finding(s) of «PubliclyAccessibleDetector.SMELL».
 
             «result.secured.size» channel(s) judged protected.
             «result.undecided.size» channel(s) could not be judged from the facts in the models.
             «credentials.referenced.size» credential(s) referenced from the environment rather than stated.
             «credentials.unexamined.size» node(s) of the deployment carry no credential fact at all.
             «access.declaredOpen.size» operation(s) open on purpose, «access.unexamined.size» service(s) with no access-control fact.
+            «exposure.byRole.size» node(s) reachable from outside by role, «exposure.unexamined.size» node(s) with no exposure fact.
 
             Written to «file».
         '''.toString

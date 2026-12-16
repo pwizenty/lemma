@@ -11,15 +11,18 @@ import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
+import de.fhdo.lemma.servicedsl.smells.ExposureResult
 import de.fhdo.lemma.servicedsl.smells.Finding
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.InsufficientAccessControlDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
+import de.fhdo.lemma.servicedsl.smells.PubliclyAccessibleDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import de.fhdo.lemma.servicedsl.smells.validation.AccessRule
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.Outcome
 import de.fhdo.lemma.servicedsl.smells.validation.PathPattern
 import de.fhdo.lemma.servicedsl.smells.validation.RootCause
@@ -110,6 +113,19 @@ class SmellDetectionTest {
         accessFindingsBecomeOneRequestPerService
         theAccessPromptNamesWhatStaysOpen
         anAccessProposalIsRecordedAsItsOwnSmell
+        aPublishedPortIsTheSmell
+        theEntryPointIsNotTheSmell
+        aLoopbackPortIsListedNotReported
+        anInternalNodeIsClean
+        theHostNetworkIsNotDecided
+        aNodeWithNoExposureFactIsCountedApart
+        exposureFindingsGroupByTheirNode
+        exposureVerdictsAreSharedWithTheEditor
+        theReportHasAnExposureSection
+        exposureFindingsBecomeOneRequestForTheDeployment
+        theExposurePromptNamesWhatStaysOnTheHost
+        anExposureProposalIsRecordedAsItsOwnSmell
+        bothNodeSmellsAreJudgedFromOneGraph
 
         println('''
         ---
@@ -1691,5 +1707,289 @@ class SmellDetectionTest {
             recorded.commitMessage.startsWith("Enforce the access control of Open\n"), true)
         check("the record states what stays open",
             Files.readString(written.resolve("model.txt")).contains("keepOpen      Policies.create"), true)
+    }
+
+    // ------------------------------------------------------------------
+    // §3.2 Publicly accessible microservices
+
+    private def static ExposureResult judgeExposure(String fixture) {
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + fixture) as Path
+        ])
+        return new PubliclyAccessibleDetector().detect(deployment)
+    }
+
+    /**
+     * A backend bound on every interface of the host.
+     *
+     * Catches a rule that reads only the summary: the two mappings have to
+     * be in the finding, because the patch closes ports and the probe dials
+     * them.
+     */
+    private def static void aPublishedPortIsTheSmell() {
+        val result = judgeExposure("/exposure.operation")
+        val finding = result.findings.findFirst[node == "BackendContainer"]
+
+        check("a node published on every interface is a finding", finding !== null, true)
+        check("the finding carries every published mapping",
+            finding?.ports, #["8080->8080", "61616->61616"])
+        check("and what the node deploys", finding?.deploys, #["BackendService"])
+        check("and says why", finding?.reason?.contains("every interface"), true)
+        check("an admin server published on every interface is a finding too",
+            result.findings.exists[node == "Admin"], true)
+        check("so the fixture has two findings", result.findings.size, 2)
+    }
+
+    /**
+     * The gateway publishes port 80 and is meant to.
+     *
+     * Catches a rule that reports the refactoring as the smell: Lakeside
+     * Mutual's NGINX demonstration publishes 80 and is the one node of that
+     * file that should.
+     */
+    private def static void theEntryPointIsNotTheSmell() {
+        val result = judgeExposure("/exposure.operation")
+
+        check("the reverse proxy is no finding", result.findings.exists[node == "Gateway"], false)
+        check("it is listed as reachable by role",
+            result.byRole.exists[startsWith("Gateway (reverseProxy)")], true)
+        check("with its port", result.byRole.exists[contains("80->80")], true)
+        check("and the deployment is known to have a gateway", result.hasGateway, true)
+    }
+
+    /**
+     * Published on 127.0.0.1 alone: the host reaches it, the network does
+     * not. Listed, so a development convenience is not reported as an
+     * exposed service - and not clean-and-silent either, because the port
+     * is bound.
+     */
+    private def static void aLoopbackPortIsListedNotReported() {
+        val result = judgeExposure("/exposure.operation")
+
+        check("a loopback-bound node is no finding",
+            result.findings.exists[node == "LocalContainer"], false)
+        check("it is listed as reachable from the host alone",
+            result.loopback.exists[startsWith("LocalContainer")], true)
+        check("with the address", result.loopback.exists[contains("127.0.0.1:8090->8090")], true)
+    }
+
+    /**
+     * expose: only, and no mapping at all: both internal, both clean.
+     */
+    private def static void anInternalNodeIsClean() {
+        val result = judgeExposure("/exposure.operation")
+
+        check("an exposed-only node is internal",
+            result.internal.exists[startsWith("WorkerContainer")], true)
+        check("a node with no mapping is internal",
+            result.internal.exists[startsWith("PlainContainer")], true)
+        check("neither is a finding",
+            result.findings.exists[node == "WorkerContainer" || node == "PlainContainer"], false)
+    }
+
+    /**
+     * network_mode: host publishes every port the process opens, and the
+     * file does not say which. Catches a rule that reads the absence of a
+     * PublishedPort as internal.
+     */
+    private def static void theHostNetworkIsNotDecided() {
+        val result = judgeExposure("/exposure.operation")
+
+        check("a node in the host's network is not decidable",
+            result.undecided.exists[startsWith("HostNetContainer")], true)
+        check("and not a finding", result.findings.exists[node == "HostNetContainer"], false)
+        check("and not internal", result.internal.exists[startsWith("HostNetContainer")], false)
+    }
+
+    /**
+     * A node without a NodeExposure fact is not judged, and the report says
+     * so rather than counting it as internal.
+     */
+    private def static void aNodeWithNoExposureFactIsCountedApart() {
+        val result = judgeExposure("/exposure.operation")
+
+        check("a node with no exposure fact is counted apart",
+            result.unexamined.exists[startsWith("UnexaminedContainer")], true)
+        check("it is not internal",
+            result.internal.exists[startsWith("UnexaminedContainer")], false)
+        check("the judged count leaves it out", result.nodesJudged, 7)
+    }
+
+    /**
+     * One cause per node, keyed by the node: the Compose file states the
+     * mapping per node, and that is where a patch unpublishes it.
+     */
+    private def static void exposureFindingsGroupByTheirNode() {
+        val result = judgeExposure("/exposure.operation")
+        val grouped = result.byRootCause
+
+        check("two findings, two causes", grouped.size, 2)
+        check("keyed by the node", grouped.containsKey("exposure:BackendContainer"), true)
+        check("with a label a reader can act on",
+            result.findings.head.rootCauseLabel, "the published ports of BackendContainer")
+    }
+
+    /**
+     * The editor and the command line decide with one class. Tested against
+     * the rule directly: plain values in, verdict out.
+     */
+    private def static void exposureVerdictsAreSharedWithTheEditor() {
+        val everyInterface = #[#{"containerPort" -> "8080", "publishedPort" -> "8080", "exposure" -> "published"}]
+        val loopback = #[#{"containerPort" -> "8080", "publishedPort" -> "8080", "bindAddress" -> "127.0.0.1", "exposure" -> "published"}]
+        val mixed = (loopback + everyInterface).toList
+
+        check("published on every interface is the smell",
+            ExposureVerdict.of("published", "unclassified", everyInterface).smell, true)
+        check("absence of a bind address reads as every interface",
+            ExposureVerdict.of("published", "unclassified", everyInterface).ports, #["8080->8080"])
+        check("a gateway is reachable by role",
+            ExposureVerdict.of("published", "gateway", everyInterface).outcome,
+            ExposureVerdict.Outcome.BY_ROLE)
+        check("a frontend too",
+            ExposureVerdict.of("published", "frontend", everyInterface).outcome,
+            ExposureVerdict.Outcome.BY_ROLE)
+        check("monitoring is not",
+            ExposureVerdict.of("published", "monitoring", everyInterface).smell, true)
+        check("loopback alone is listed",
+            ExposureVerdict.of("published", "unclassified", loopback).outcome,
+            ExposureVerdict.Outcome.LOOPBACK)
+        check("one open mapping beside a loopback one is the smell",
+            ExposureVerdict.of("published", "unclassified", mixed).smell, true)
+        check("and only the open one is reported",
+            ExposureVerdict.of("published", "unclassified", mixed).ports, #["8080->8080"])
+        check("internal is clean",
+            ExposureVerdict.of("internal", "unclassified", emptyList).outcome,
+            ExposureVerdict.Outcome.INTERNAL)
+        check("unresolved is not decided",
+            ExposureVerdict.of("unresolved", "unclassified", emptyList).outcome,
+            ExposureVerdict.Outcome.UNDECIDED)
+        check("no exposure at all is not decided",
+            ExposureVerdict.of(null, "unclassified", emptyList).outcome,
+            ExposureVerdict.Outcome.UNDECIDED)
+        check("an unknown exposure is not silently clean",
+            ExposureVerdict.of("open", "unclassified", emptyList).outcome,
+            ExposureVerdict.Outcome.UNDECIDED)
+        check("an ephemeral host port is still published",
+            ExposureVerdict.written(#{"containerPort" -> "8080", "exposure" -> "published"}), "*->8080")
+    }
+
+    /**
+     * The report has a section for this smell with the rows the verify step
+     * reads: the count row, the cause id in backticks, the table of ports,
+     * and the by-role list it takes the gateway's port from.
+     */
+    private def static void theReportHasAnExposureSection() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/exposure.services") as Path
+        ])
+        val channels = new NonSecuredCommunicationDetector().detect(graph)
+        val exposure = judgeExposure("/exposure.operation")
+        val report = new SmellReport().write(channels, new CredentialResult, new AccessResult,
+            exposure, graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + PubliclyAccessibleDetector.SMELL), true)
+        check("with the count row the verify step reads",
+            report.contains("| Nodes reachable from outside | 2 |"), true)
+        check("and the node count it compares",
+            report.contains("| Deployment nodes judged for exposure | 7 |"), true)
+        check("the cause id is quoted", report.contains("(`exposure:BackendContainer`)"), true)
+        check("the table names the ports",
+            report.contains("| BackendContainer | unclassified | 8080->8080, 61616->61616 | BackendService |"), true)
+        check("the entry point is listed with its port",
+            report.contains("- Gateway (reverseProxy): 80->80"), true)
+        check("the loopback node is listed apart",
+            report.contains("### Reachable from the host alone"), true)
+        check("two smells are announced, the channel rule and this one",
+            report.contains("Two smells are judged"), true)
+    }
+
+    /**
+     * One request for the deployment, not one per node: the refactoring is
+     * one architectural change, and a patch per node leaves the system
+     * broken between proposals.
+     */
+    private def static void exposureFindingsBecomeOneRequestForTheDeployment() {
+        val result = judgeExposure("/exposure.operation")
+        val requests = RefactoringRequests.ofExposure(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-publicly-accessible-microservices", #["Admin", "Nobody"])
+
+        check("one request for the whole deployment", requests.size, 1)
+        val request = requests.head
+        check("raised for the first cause", request.rootCauseId, "exposure:BackendContainer")
+        check("carrying every finding", request.exposure.size, 2)
+        check("it is an exposure request", request.forExposure, true)
+        check("and valid", request.valid, true)
+        check("keepOnHost keeps only reported nodes", request.keepOnHost, #["Admin"])
+        check("and names no other cause as out of scope", request.otherCauses.empty, true)
+        check("a clean deployment yields no request",
+            RefactoringRequests.ofExposure(new ExposureResult, "/tmp/system", "skill", emptyList).empty,
+            true)
+    }
+
+    /**
+     * The prompt carries the user's answer and the §3.2 constraints, and
+     * nothing of another smell's.
+     */
+    private def static void theExposurePromptNamesWhatStaysOnTheHost() {
+        val result = judgeExposure("/exposure.operation")
+        val request = RefactoringRequests.ofExposure(result, "/tmp/system", "skill", #["Admin"]).head
+        val prompt = PromptBuilder.request(request)
+        val constraints = PromptBuilder.constraints(request)
+
+        check("the prompt names the smell", prompt.contains(ExposureVerdict.SMELL), true)
+        check("and every reachable node",
+            prompt.contains("**BackendContainer**") && prompt.contains("**Admin**"), true)
+        check("and the ports", prompt.contains("8080->8080, 61616->61616"), true)
+        check("and what stays on the host", prompt.contains("- Admin"), true)
+        check("and the evidence as the model wrote it",
+            prompt.contains("NodeExposure(exposure = \"published\""), true)
+        check("the constraints are the §3.2 ones", constraints.contains("no network_mode: host"), true)
+        check("and not the §3.7 ones", constraints.contains("BOTH ends"), false)
+        val closeAll = PromptBuilder.request(
+            RefactoringRequests.ofExposure(result, "/tmp/system", "skill", emptyList).head)
+        check("an empty list closes everything",
+            closeAll.contains("None. Every node above goes behind the gateway."), true)
+    }
+
+    /**
+     * The record names the smell and the user's answer, so verification
+     * reads them from model.txt as it reads keepOpen for §3.1.
+     */
+    private def static void anExposureProposalIsRecordedAsItsOwnSmell() {
+        val result = judgeExposure("/exposure.operation")
+        val request = RefactoringRequests.ofExposure(result, "/tmp/system", "skill", #["Admin"]).head
+        request.base = "abc123"
+        val proposal = new de.fhdo.lemma.servicedsl.smells.refactoring.Proposal
+        proposal.patch = "diff --git a/docker-compose.yml b/docker-compose.yml\n"
+        val root = Files.createTempDirectory("lemma-exposure-record")
+        val folder = ProposalRecord.write(root, request, proposal, "the skill")
+        val model = new String(Files.readAllBytes(folder.resolve("model.txt")))
+
+        check("the record names the cause",
+            model.contains("cause         exposure:BackendContainer"), true)
+        check("and the smell", model.contains("smell         " + ExposureVerdict.SMELL), true)
+        check("and what stays on the host",
+            model.contains("keepOnHost    Admin (chosen by the user)"), true)
+        check("and counts every finding", model.contains("findings      2"), true)
+    }
+
+    /**
+     * One operation graph feeds the credential rule and the exposure rule;
+     * neither reads the other's facts.
+     */
+    private def static void bothNodeSmellsAreJudgedFromOneGraph() {
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/exposure.operation") as Path
+        ])
+        val credentials = new HardcodedSecretsDetector().detect(deployment)
+        val exposure = new PubliclyAccessibleDetector().detect(deployment)
+
+        check("the credential rule sees no credential here", credentials.findings.empty, true)
+        check("and counts every node as unexamined", credentials.unexamined.size, 8)
+        check("the exposure rule judges the same nodes",
+            exposure.nodesJudged + exposure.unexamined.size, 8)
+        check("a run without a deployment judges nothing and says so",
+            new PubliclyAccessibleDetector().detect(null).problems.empty, false)
     }
 }

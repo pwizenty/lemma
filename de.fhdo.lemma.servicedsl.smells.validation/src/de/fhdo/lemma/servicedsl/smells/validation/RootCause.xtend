@@ -25,6 +25,7 @@ class RootCause {
     public static val KIND_BROKER = "broker"
     public static val KIND_CREDENTIAL = "credential"
     public static val KIND_ACCESS = "access"
+    public static val KIND_EXPOSURE = "exposure"
 
     static val UNKNOWN = "<unknown>"
 
@@ -132,6 +133,26 @@ class RootCause {
         val name = if (service.nullOrEmpty) UNKNOWN else service
         return new RootCause(KIND_ACCESS, '''«KIND_ACCESS»:«name»'''.toString,
             '''the access control of «name»'''.toString)
+    }
+
+    /**
+     * The cause behind a node reachable from outside the deployment: what
+     * that node publishes.
+     *
+     * Keyed by the node, because that is where the Compose file states the
+     * mapping and where a patch unpublishes it. The refactoring - Add an API
+     * Gateway - is nevertheless one architectural change for the whole
+     * deployment, which is why a request for one of these causes carries
+     * every published node: unpublishing one backend only works when whatever
+     * reached it from outside now reaches it through the gateway.
+     *
+     * @param node the node's name, or null where the model does not say
+     * @return the cause
+     */
+    static def RootCause ofExposure(String node) {
+        val name = if (node.nullOrEmpty) UNKNOWN else node
+        return new RootCause(KIND_EXPOSURE, '''«KIND_EXPOSURE»:«name»'''.toString,
+            '''the published ports of «name»'''.toString)
     }
 
     override equals(Object other) {
