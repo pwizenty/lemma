@@ -42,6 +42,31 @@ class SmellReport {
     }
 
     /**
+     * Write the report of a run that judged all three smells.
+     *
+     * @param result what the channel detection found
+     * @param credentials what the credential detection found
+     * @param access what the access-control detection found
+     * @param graph the services it was found in
+     * @param unmodelled deployment nodes that deploy no reconstructed
+     *     microservice, from [[DeploymentCoverage]]
+     * @return the Markdown of the report
+     */
+    def String write(DetectionResult result, CredentialResult credentials,
+        AccessResult access, ServiceGraph graph, List<String> unmodelled) {
+        this.credentials = credentials
+        this.access = access
+        return write(result, graph, unmodelled)
+    }
+
+    /**
+     * What the access-control detection found, empty for a run that did not
+     * judge it. Its section is left out when it holds nothing, as the
+     * credential section is.
+     */
+    var AccessResult access = new AccessResult
+
+    /**
      * What the credential detection found, empty for a run that judged only
      * the channels. Its section is left out entirely when it holds nothing, so
      * a report of such a run reads as it did before the second detector
@@ -64,9 +89,9 @@ class SmellReport {
             # Security smells
 
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
-            «IF judgedCredentials»
+            «IF judgedCredentials || judgedAccess»
 
-            Two smells are judged. *Findings* below counts §3.7, one per channel, from the service models; the credential rows count §3.6, one per property and node, from the operation model.
+            «IF judgedCredentials && judgedAccess»Three«ELSE»Two«ENDIF» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF».
             «ENDIF»
 
             | | |
@@ -82,6 +107,13 @@ class SmellReport {
                 | Credentials referenced from the environment | «credentials.referenced.size» |
                 | Credentials that could not be judged | «credentials.undecided.size» |
                 | Nodes with no credential fact | «credentials.unexamined.size» |
+            «ENDIF»
+            «IF judgedAccess»
+                | Operations anyone may invoke | «access.findings.size» |
+                | Operations judged guarded | «access.guarded.size» |
+                | Operations open on purpose | «access.declaredOpen.size» |
+                | Operations that could not be judged | «access.undecided.size» |
+                | Services with no access-control fact | «access.unexamined.size» |
             «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
@@ -229,6 +261,82 @@ class SmellReport {
 
                 «ENDIF»
             «ENDIF»
+            «IF judgedAccess»
+                ## «InsufficientAccessControlDetector.SMELL»
+
+                «InsufficientAccessControlDetector.REFERENCE». A microservice that does not restrict who may invoke which of its operations, so any caller that reaches it may do anything it offers. Suggested refactoring: **«InsufficientAccessControlDetector.REFACTORING»** - access control enacted and verifiable per request.
+
+                Judged per operation from the service's filter chain and the operation's own annotation, the first matching rule deciding as Spring decides. An operation a named constant opens is listed as a declared exception, not as a finding: that is a decision someone wrote down, and the sum of the exceptions is the attack surface the system admits to.
+
+                «IF access.findings.empty»
+                    No finding.«IF !access.undecided.empty» «access.undecided.size» operation(s) below could not be judged.«ENDIF»«IF !access.unexamined.empty» «access.unexamined.size» service(s) carry no access-control fact at all, so nothing was judged for them.«ENDIF»
+
+                «ELSE»
+                    «access.findings.size» operation(s) of «access.servicesAffected» service(s) may be invoked by anyone who reaches the service.
+
+                    | Service | Operation | Method | Path | Why |
+                    |---|---|---|---|---|
+                    «FOR finding : access.findings»
+                        | «finding.service» | «finding.anInterface».«finding.operation» | «finding.verb ?: "any"» | `«finding.path ?: "-"»` | «finding.reason» |
+                    «ENDFOR»
+
+                    ### What has to change
+
+                    «access.findings.size» finding(s) come from «access.byRootCause.size» cause(s). A cause is one service's filter chain: closing the operations that fell through it and stating the deliberate exceptions as such is one piece of work however many operations are open.
+
+                    «FOR cause : access.byRootCause.entrySet»
+                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - «cause.value.size» operation(s)
+                    «ENDFOR»
+
+                    ### Evidence, as the models state it
+
+                    «FOR finding : access.findings»
+                        - **«finding.service».«finding.anInterface».«finding.operation»**
+                        «FOR item : finding.evidence»
+                            «"  "»- `«item»`
+                        «ENDFOR»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !access.declaredOpen.empty»
+                    ### Open on purpose
+
+                    Not findings: each of these is opened by a rule whose pattern comes from a named constant of the service's configuration - a decision somebody wrote down. Listed because the list is the attack surface the system admits to, and whether it is the right list is a review question the detection cannot answer.
+
+                    «FOR entry : access.declaredOpen»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !access.guarded.empty»
+                    ### Judged guarded
+
+                    «FOR entry : access.guarded»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !access.undecided.empty»
+                    ### Could not be judged
+
+                    The facts in the models do not settle these. Reported rather than counted as guarded, so a system that does not smell and a system whose chain the reconstruction could not read do not look alike.
+
+                    «FOR entry : access.undecided»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !access.unexamined.empty»
+                    ### No access-control fact at all
+
+                    These services carry no `SecurityFilterChain`. That is not a statement that they authorize nothing: a service that authorizes through something the reconstruction does not read - a Node router, a gateway in front of it - looks exactly the same in the models.
+
+                    «FOR entry : access.unexamined»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+            «ENDIF»
             «IF !unmodelled.empty»
                 ## Potential unmodelled clients
 
@@ -262,5 +370,13 @@ class SmellReport {
     private def boolean judgedCredentials() {
         return !credentials.findings.empty || !credentials.referenced.empty
             || !credentials.undecided.empty || !credentials.unexamined.empty
+    }
+
+    /**
+     * Whether the access-control detection ran at all, by the same rule.
+     */
+    private def boolean judgedAccess() {
+        return !access.findings.empty || !access.guarded.empty || !access.declaredOpen.empty
+            || !access.undecided.empty || !access.unexamined.empty
     }
 }
