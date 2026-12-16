@@ -1,4 +1,9 @@
 technology smellTech {
+    protocols {
+        sync rest data formats "application/json"
+            default with format "application/json";
+    }
+
     service aspects {
         aspect ServiceCall for microservices {
             string target;
@@ -30,6 +35,31 @@ technology smellTech {
             string transportSecurity;
             string clientAuth;
         }
+
+        aspect AccessRule for microservices {
+            string pattern;
+            string access;
+            string role;
+            string method;
+            boolean declaredOpen;
+        }
+
+        aspect SecurityFilterChain for microservices {
+            string authorization;
+            boolean csrfDisabled;
+            boolean methodSecurity;
+        }
+
+        aspect PreAuthorize<singleval> for operations {
+            string value;
+            string mechanism;
+        }
+
+        aspect GetMapping<singleval> for operations;
+        aspect PostMapping<singleval> for operations;
+        aspect PutMapping<singleval> for operations;
+        aspect DeleteMapping<singleval> for operations;
+        aspect PatchMapping<singleval> for operations;
 
         aspect MessageQueue for microservices {
             string broker;

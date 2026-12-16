@@ -3,6 +3,7 @@ import datatypes from "../domain/CustomerManagement.data" as CustomerManagement
 import microservices from "CustomerCore.services" as CustomerCore
 
 @technology(javaWithSpring)
+@javaWithSpring::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = true)
 @javaWithSpring::_aspects.ServiceCall(target = "CustomerCore", targetKind = "SERVICE", scheme = "http", ^technology = "Feign")
 @javaWithSpring::_aspects.ServiceCallEndpoint(target = "CustomerCore", verb = "GetMapping", path = "/customers", method = "getCustomers")
 @javaWithSpring::_aspects.ServiceCallEndpoint(target = "CustomerCore", verb = "PutMapping", path = "/customers/{customerId}", method = "updateCustomer")

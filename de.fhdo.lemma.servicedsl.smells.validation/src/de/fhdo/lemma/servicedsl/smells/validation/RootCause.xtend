@@ -24,6 +24,7 @@ class RootCause {
     public static val KIND_ENDPOINT = "endpoint"
     public static val KIND_BROKER = "broker"
     public static val KIND_CREDENTIAL = "credential"
+    public static val KIND_ACCESS = "access"
 
     static val UNKNOWN = "<unknown>"
 
@@ -111,6 +112,26 @@ class RootCause {
         val store = if (kind.nullOrEmpty) UNKNOWN else kind
         return new RootCause(KIND_CREDENTIAL, '''«KIND_CREDENTIAL»:«store»'''.toString,
             '''the «store» credentials, kept in the repository'''.toString)
+    }
+
+    /**
+     * The cause behind an operation anyone may invoke: the filter chain of
+     * the service that offers it.
+     *
+     * Keyed by the service, because the refactoring is one chain per
+     * service: closing the operations that fell through it and stating the
+     * deliberate exceptions as such is one piece of work however many
+     * operations the detection reported, and doing it for one service says
+     * nothing about another's chain.
+     *
+     * @param service the simple name of the service, or null where the model
+     *     does not say
+     * @return the cause
+     */
+    static def RootCause ofAccess(String service) {
+        val name = if (service.nullOrEmpty) UNKNOWN else service
+        return new RootCause(KIND_ACCESS, '''«KIND_ACCESS»:«name»'''.toString,
+            '''the access control of «name»'''.toString)
     }
 
     override equals(Object other) {

@@ -2,6 +2,18 @@ import technology from "../technology/spring.technology" as javaWithSpring
 import datatypes from "../domain/CustomerCore.data" as CustomerCore
 
 @technology(javaWithSpring)
+@javaWithSpring::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/swagger-ui.html", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/swagger-ui/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/v3/api-docs/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/webjars/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/actuator/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/actuator", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/console/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/ws/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/ws", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/customercorefe", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
 @javaWithSpring::_aspects.ServerEndpoint(connector = "server", port = "8110", ^protocol = "http", tlsEnabled = false)
 public functional microservice com.lakesidemutual.customercore.CustomerCore {
     @endpoints(javaWithSpring::_protocols.rest:"/customers";)

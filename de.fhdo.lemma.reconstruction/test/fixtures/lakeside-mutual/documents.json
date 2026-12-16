@@ -3541,6 +3541,140 @@
           "values": {}
         },
         {
+          "name": "SecurityFilterChain",
+          "values": {
+            "authorization": "configured",
+            "csrfDisabled": "true",
+            "methodSecurity": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/**",
+            "access": "permitAll",
+            "method": "OPTIONS",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/v3/api-docs/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/swagger-ui/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/actuator/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/actuator",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/customers",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/customers/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/cities",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/cities/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/insurance-quote-requests",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/insurance-quote-requests/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/auth/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/console/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "anyRequest",
+            "access": "authenticated",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
           "name": "ServiceCall",
           "values": {
             "target": "CustomerCore",
@@ -3657,7 +3791,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -3859,7 +3994,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -3926,7 +4062,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -3993,7 +4130,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -4095,7 +4233,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -4173,7 +4312,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -4242,7 +4382,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -4309,7 +4450,8 @@
                 {
                   "name": "PreAuthorize",
                   "values": {
-                    "value": "isAuthenticated()"
+                    "value": "isAuthenticated()",
+                    "mechanism": "preAuthorize"
                   }
                 },
                 {
@@ -4438,6 +4580,15 @@
         {
           "name": "functional",
           "values": {}
+        },
+        {
+          "name": "SecurityFilterChain",
+          "values": {
+            "authorization": "none",
+            "csrfDisabled": "true",
+            "methodSecurity": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/policy-management-backend/src/main/java/com/lakesidemutual/policymanagement/interfaces/configuration/WebSecurityConfiguration.java"
+          }
         },
         {
           "name": "ServiceCall",
@@ -5376,6 +5527,15 @@
           "values": {}
         },
         {
+          "name": "SecurityFilterChain",
+          "values": {
+            "authorization": "none",
+            "csrfDisabled": "true",
+            "methodSecurity": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-management-backend/src/main/java/com/lakesidemutual/customermanagement/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
           "name": "ServiceCall",
           "values": {
             "target": "CustomerCore",
@@ -5868,6 +6028,113 @@
         {
           "name": "functional",
           "values": {}
+        },
+        {
+          "name": "SecurityFilterChain",
+          "values": {
+            "authorization": "configured",
+            "csrfDisabled": "true",
+            "methodSecurity": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/swagger-ui.html",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/swagger-ui/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/v3/api-docs/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/webjars/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/actuator/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/actuator",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/console/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/ws/**",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/ws",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "/customercorefe",
+            "access": "permitAll",
+            "declaredOpen": "true",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
+        },
+        {
+          "name": "AccessRule",
+          "values": {
+            "pattern": "anyRequest",
+            "access": "authenticated",
+            "valueSource": "/Users/phil/Entwicklung/MSA-Examples/lakeside-review/original/customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
+          }
         },
         {
           "name": "ServerEndpoint",

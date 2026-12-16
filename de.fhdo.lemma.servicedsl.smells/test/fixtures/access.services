@@ -1,0 +1,138 @@
+import technology from "tech.technology" as tech
+
+// One service per shape of filter chain, every outcome of the access rule
+// once. The facts are the ones the reconstruction writes: a chain per
+// configuration class, one rule per pattern in the chain's order, and the
+// method-security annotation on an operation.
+
+// Guarded through the chain: a whitelist constant, a method-limited matcher,
+// a role, and anyRequest().authenticated() last. Also the one operation the
+// annotation guards, and the one an inline permitAll opens.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = true)
+@tech::_aspects.AccessRule(pattern = "/**", access = "permitAll", method = "OPTIONS")
+@tech::_aspects.AccessRule(pattern = "/actuator/**", access = "permitAll", declaredOpen = true)
+@tech::_aspects.AccessRule(pattern = "/cities/**", access = "permitAll", declaredOpen = true)
+@tech::_aspects.AccessRule(pattern = "/admin/**", access = "hasRole", role = "ADMIN")
+@tech::_aspects.AccessRule(pattern = "/public/**", access = "permitAll")
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+public functional microservice com.example.Guarded {
+    @endpoints(tech::_protocols.rest:"/customers";)
+    interface Customers {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+
+        @endpoints(tech::_protocols.rest:"/{id}";)
+        @tech::_aspects.GetMapping
+        get(sync in id : string, sync out ok : boolean);
+
+        @endpoints(tech::_protocols.rest:"/{id}";)
+        @tech::_aspects.PreAuthorize(value = "hasRole('ADMIN')", mechanism = "preAuthorize")
+        @tech::_aspects.DeleteMapping
+        remove(sync in id : string, sync out ok : boolean);
+    }
+
+    @endpoints(tech::_protocols.rest:"/cities";)
+    interface Cities {
+        @endpoints(tech::_protocols.rest:"/{postalCode}";)
+        @tech::_aspects.GetMapping
+        forPostalCode(sync in postalCode : string, sync out ok : boolean);
+    }
+
+    @endpoints(tech::_protocols.rest:"/admin";)
+    interface Admin {
+        @endpoints(tech::_protocols.rest:"/reset";)
+        @tech::_aspects.PostMapping
+        reset(sync out ok : boolean);
+    }
+
+    @endpoints(tech::_protocols.rest:"/public";)
+    interface Public {
+        @endpoints(tech::_protocols.rest:"/status";)
+        @tech::_aspects.GetMapping
+        status(sync out ok : boolean);
+    }
+}
+
+// A chain that declares no authorization at all: every operation is a
+// finding, including the one with an annotation, because the chain does not
+// enable method security.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+public functional microservice com.example.Open {
+    @endpoints(tech::_protocols.rest:"/policies";)
+    interface Policies {
+        @tech::_aspects.PostMapping
+        create(sync out ok : boolean);
+
+        @endpoints(tech::_protocols.rest:"/{id}";)
+        @tech::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
+        @tech::_aspects.GetMapping
+        get(sync in id : string, sync out ok : boolean);
+    }
+}
+
+// A chain that declares no authorization, but enables method security: the
+// annotated operation is guarded and the other one is not.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = true)
+public functional microservice com.example.Annotated {
+    @endpoints(tech::_protocols.rest:"/quotes";)
+    interface Quotes {
+        @tech::_aspects.PostMapping
+        create(sync out ok : boolean);
+
+        @endpoints(tech::_protocols.rest:"/{id}";)
+        @tech::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
+        @tech::_aspects.GetMapping
+        get(sync in id : string, sync out ok : boolean);
+    }
+}
+
+// What the reconstruction could not read: an unresolved rule in front, and a
+// chain whose block it could not open.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = false, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "publicPaths()", access = "unresolved")
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+public functional microservice com.example.Helper {
+    @endpoints(tech::_protocols.rest:"/orders";)
+    interface Orders {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "unresolved", csrfDisabled = false, methodSecurity = false)
+public functional microservice com.example.Unreadable {
+    @endpoints(tech::_protocols.rest:"/items";)
+    interface Items {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// Rules that cover nothing of the service: the operation matches none, and
+// the models do not state the Spring Security version that decides what
+// happens then.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "/admin/**", access = "hasRole", role = "ADMIN")
+public functional microservice com.example.FallThrough {
+    @endpoints(tech::_protocols.rest:"/reports";)
+    interface Reports {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// No chain fact at all: not looked at, counted apart.
+@technology(tech)
+public functional microservice com.example.Unexamined {
+    @endpoints(tech::_protocols.rest:"/risk";)
+    interface Risk {
+        @tech::_aspects.GetMapping
+        assess(sync out ok : boolean);
+    }
+}

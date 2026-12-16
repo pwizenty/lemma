@@ -7,6 +7,8 @@ import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
+import de.fhdo.lemma.servicedsl.smells.AccessResult
+import de.fhdo.lemma.servicedsl.smells.InsufficientAccessControlDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import java.nio.charset.StandardCharsets
@@ -110,14 +112,15 @@ class SmellDetectionCli {
             unmodelled = DeploymentCoverage.potentialUnmodelledClients(deployment, graph)
         }
         val credentials = new HardcodedSecretsDetector().detect(deployment)
+        val access = new InsufficientAccessControlDetector().detect(graph)
 
         if (reportFile !== null) {
-            val report = new SmellReport().write(result, credentials, graph, unmodelled)
+            val report = new SmellReport().write(result, credentials, access, graph, unmodelled)
             Files.write(Paths.get(reportFile), report.getBytes(StandardCharsets.UTF_8))
             println('''Report written to «reportFile».''')
         }
         if (!quiet) {
-            print(summary(result, credentials, models.size))
+            print(summary(result, credentials, access, models.size))
             if (!unmodelled.empty) {
                 println('''
                 «unmodelled.size» deployment node(s) deploy no reconstructed microservice, so no channel of theirs was judged:''')
@@ -128,7 +131,7 @@ class SmellDetectionCli {
         if (graph.empty) {
             System.exit(EXIT_NOTHING_READ)
         }
-        if (!result.findings.empty || !credentials.findings.empty) {
+        if (!result.findings.empty || !credentials.findings.empty || !access.findings.empty) {
             System.exit(EXIT_FINDINGS)
         }
     }
@@ -164,7 +167,7 @@ class SmellDetectionCli {
      * decided.
      */
     private def static String summary(DetectionResult result,
-        CredentialResult credentials, int models) {
+        CredentialResult credentials, AccessResult access, int models) {
         return '''
         «models» model(s) read.
 
@@ -194,6 +197,19 @@ class SmellDetectionCli {
                 «problem»
             «ENDFOR»
         «ENDIF»
+
+        «InsufficientAccessControlDetector.SMELL»
+        «InsufficientAccessControlDetector.REFERENCE»
+
+        «access.findings.size» finding(s) on «access.servicesAffected» service(s), «
+            access.guarded.size» operation(s) judged guarded, «
+            access.declaredOpen.size» open on purpose, «
+            access.undecided.size» not decidable, «
+            access.unexamined.size» service(s) with no access-control fact.
+        «FOR finding : access.findings»
+            «finding.service».«finding.anInterface».«finding.operation» («finding.verb ?: "any"» «finding.path ?: "-"»)
+                «finding.reason»
+        «ENDFOR»
         «IF !result.undecided.empty»
 
             Not decidable:

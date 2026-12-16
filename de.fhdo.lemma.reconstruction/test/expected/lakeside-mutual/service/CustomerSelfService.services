@@ -3,6 +3,21 @@ import datatypes from "../domain/CustomerSelfService.data" as CustomerSelfServic
 import microservices from "CustomerCore.services" as CustomerCore
 
 @technology(javaWithSpring)
+@javaWithSpring::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/**", access = "permitAll", method = "OPTIONS")
+@javaWithSpring::_aspects.AccessRule(pattern = "/v3/api-docs/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/swagger-ui/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/actuator/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/actuator", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/customers", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/customers/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/cities", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/cities/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/insurance-quote-requests", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/insurance-quote-requests/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/auth/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "/console/**", access = "permitAll", declaredOpen = true)
+@javaWithSpring::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
 @javaWithSpring::_aspects.ServiceCall(target = "CustomerCore", targetKind = "SERVICE", scheme = "http", ^technology = "RestTemplate")
 @javaWithSpring::_aspects.ServiceCommunicationTransport(transport = "plaintext")
 @javaWithSpring::_aspects.ServerEndpoint(connector = "server", port = "8080", ^protocol = "http", tlsEnabled = false)
@@ -18,7 +33,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
 
     @endpoints(javaWithSpring::_protocols.rest:"/user";)
     interface UserInformationHolder {
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.GetMapping
         getCurrentUser(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -50,7 +65,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
         );
 
         @endpoints(javaWithSpring::_protocols.rest:"/{insuranceQuoteRequestId}";)
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.GetMapping
         getInsuranceQuoteRequest(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -58,7 +73,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
             sync out insuranceQuoteRequestDto : CustomerSelfService::CustomerSelfService.InsuranceQuoteRequestDto
         );
 
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.PostMapping
         createInsuranceQuoteRequest(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -67,7 +82,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
         );
 
         @endpoints(javaWithSpring::_protocols.rest:"/{id}";)
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.PatchMapping
         respondToInsuranceQuote(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -80,7 +95,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
     @endpoints(javaWithSpring::_protocols.rest:"/customers";)
     interface CustomerInformationHolder {
         @endpoints(javaWithSpring::_protocols.rest:"/{customerId}/address";)
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.PutMapping
         changeAddress(
             @javaWithSpring::_aspects.PathVariable sync in customerId : CustomerSelfService::CustomerSelfService.CustomerId,
@@ -89,7 +104,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
         );
 
         @endpoints(javaWithSpring::_protocols.rest:"/{customerId}";)
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.GetMapping
         getCustomer(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -97,7 +112,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
             sync out customerDto : CustomerSelfService::CustomerSelfService.CustomerDto
         );
 
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.PostMapping
         registerCustomer(
             sync in authentication : javaWithSpring::_types.Authentication,
@@ -106,7 +121,7 @@ public functional microservice com.lakesidemutual.customerselfservice.CustomerSe
         );
 
         @endpoints(javaWithSpring::_protocols.rest:"/{customerId}/insurance-quote-requests";)
-        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()")
+        @javaWithSpring::_aspects.PreAuthorize(value = "isAuthenticated()", mechanism = "preAuthorize")
         @javaWithSpring::_aspects.GetMapping
         getInsuranceQuoteRequests(
             @javaWithSpring::_aspects.PathVariable sync in customerId : CustomerSelfService::CustomerSelfService.CustomerId,

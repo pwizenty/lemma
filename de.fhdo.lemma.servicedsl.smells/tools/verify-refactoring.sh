@@ -16,6 +16,18 @@
 #              longer reach is one the unpatched system cannot reach either or
 #              one REFACTORING-NOTES.md declares
 #
+# Two more checks run for an access cause only (§3.1, Insufficient access
+# control), inside the smell gate, because both read the two reports:
+#
+#   whitelist  no operation of the addressed service is listed as open on
+#              purpose after the patch that was not before, unless the record's
+#              keepOpen names it. declaredOpen records a decision a person
+#              made; a patch that whitelists a finding clears the detection and
+#              widens the attack surface
+#   readable   the addressed service is not reported as undecided for a chain
+#              the reconstruction could not read: a chain rewritten into a
+#              helper method makes the cause neither gone nor present
+#
 # A fifth gate runs for a credential cause only (§3.6, Hardcoded secrets):
 #
 #   5. secrets the patch states none of the values the baseline reported as
@@ -300,7 +312,7 @@ echo
 # Only a real cause id counts. A record may carry prose there - the
 # ablation's says "(none given ...)" - and a gate that took the first word
 # regardless would announce a cause of "(none" and check for it.
-CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential):/ { print $2; exit }' \
+CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access):/ { print $2; exit }' \
     "$PROPOSAL/model.txt" 2>/dev/null)"
 
 # Which count the smell gate reads. The report counts §3.7 under "Findings",
@@ -309,9 +321,15 @@ CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential):/ { print $2;
 # would be judged by a number it cannot move.
 COUNT_ROW='| Findings |'
 CREDENTIAL_CAUSE=0
+ACCESS_CAUSE=0
 if [[ "$CAUSE" == credential:* ]]; then
     COUNT_ROW='| Credentials kept in the repository |'
     CREDENTIAL_CAUSE=1
+elif [[ "$CAUSE" == access:* ]]; then
+    # §3.1 counts operations, one per door; the service the cause names is
+    # what the two access checks below look for.
+    COUNT_ROW='| Operations anyone may invoke |'
+    ACCESS_CAUSE=1
 fi
 
 BEFORE=""
@@ -398,6 +416,61 @@ secrets_gate() {
     fi
 }
 
+# ---------------------------------------------------------------- access checks
+#
+# For an access cause: the "Open on purpose" and "Could not be judged" lists
+# of the access section, before and after. An entry reads
+# "Service.Interface.operation (VERB /path): reason", and the record's
+# keepOpen line names "Interface.operation".
+#   $1  the report before the patch
+#   $2  the report after it
+#   $3  the service the cause names
+section_entries() {
+    # The entries of one "### heading" of the access section, as
+    # "Service.Interface.operation" each.
+    awk -v heading="$2" -v smell="## Insufficient access control" '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && index($0, "### ") == 1 { current = $0; next }
+        inside && current == heading && /^- / { sub(/^- /, ""); sub(/ .*/, ""); print }
+    ' "$1"
+}
+
+access_checks() {
+    local before="$1" after="$2" service="$3"
+    local keep
+    keep="$(awk '$1 == "keepOpen" { $1 = ""; sub(/^ /, ""); sub(/ \(chosen by the user\)$/, ""); print }' \
+        "$PROPOSAL/model.txt" 2>/dev/null | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^none$' || true)"
+
+    local added=() entry name
+    while IFS= read -r entry; do
+        [[ -z "$entry" || "$entry" != "$service."* ]] && continue
+        if ! section_entries "$before" "### Open on purpose" | grep -qxF "$entry"; then
+            name="${entry#"$service".}"
+            if ! grep -qxF "$name" <<< "$keep"; then
+                added+=("$name")
+            fi
+        fi
+    done < <(section_entries "$after" "### Open on purpose")
+    if (( ${#added[@]} > 0 )); then
+        fail "whitelist" "the patch declares ${added[*]} open, which the request did not allow; a finding resolved by whitelisting it is the smell with a note"
+    else
+        pass "whitelist: nothing is declared open that the request did not name"
+    fi
+
+    local unreadable
+    unreadable="$(awk -v smell="## Insufficient access control" -v service="$service." '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && /^- / && index($0, "- " service) == 1 && /could not read/ { print }
+    ' "$after" | head -3)"
+    if [[ -n "$unreadable" ]]; then
+        fail "readable" "after the patch the reconstruction cannot read the chain of $service: $(head -1 <<< "$unreadable")"
+    else
+        pass "readable: the chain of $service still reconstructs as rules"
+    fi
+}
+
 # ---------------------------------------------------------------- gate 1: clean
 CLEAN="$(mktemp -d -t lemma-clean)"
 rm -rf "$CLEAN"
@@ -437,7 +510,15 @@ if git -C "$SOURCE" worktree add --detach "$WORK" "$BASE" > /dev/null 2>&1 \
     generate_material "$WORK"; MATERIAL_STATUS=$?
 
     if (( MATERIAL_STATUS == NO_MATERIAL )); then
-        skip "inplace" "no key-material command and none found in the patch, so this would only repeat the clean gate"
+        # A patch that generates nothing has no in-place build distinct from
+        # the clean one: the clean gate measured it. Passed on the clean
+        # gate's verdict rather than skipped, because a skip reads as "not
+        # measured" and this was - every §3.1 patch is of this kind.
+        if printf '%s\n' "${PASSED[@]}" | grep -q '^clean'; then
+            pass "inplace: no key material to generate, so the clean build is the build in place"
+        else
+            skip "inplace" "no key-material command and none found in the patch, and the clean gate did not pass, so there is nothing further to measure"
+        fi
     else
         if (( MATERIAL_STATUS != 0 )); then
             fail "inplace" "the key-material command failed, so the patch cannot be built at all"
@@ -486,6 +567,9 @@ else
             pass "smell: findings fell from $BEFORE to $AFTER, and the addressed cause $CAUSE has none left"
         else
             pass "smell: findings fell from $BEFORE to $AFTER"
+        fi
+        if [[ "$ACCESS_CAUSE" == 1 && -n "${CAUSE:-}" ]]; then
+            access_checks "$BEFORE_REPORT" "$AFTER_REPORT" "${CAUSE#access:}"
         fi
     else
         fail "smell" "the system could not be re-reconstructed from the patched tree"

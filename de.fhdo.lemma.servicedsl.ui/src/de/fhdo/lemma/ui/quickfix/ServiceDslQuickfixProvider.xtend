@@ -1,8 +1,11 @@
 package de.fhdo.lemma.ui.quickfix
 
 import de.fhdo.lemma.service.ImportedServiceAspect
+import de.fhdo.lemma.service.Operation
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequest
+import de.fhdo.lemma.servicedsl.smells.validation.InsufficientAccessControlValidator
 import de.fhdo.lemma.servicedsl.smells.validation.NonSecuredCommunicationValidator
+import org.eclipse.jface.window.Window
 import org.eclipse.xtext.ui.editor.quickfix.DefaultQuickfixProvider
 import org.eclipse.xtext.ui.editor.quickfix.Fix
 import org.eclipse.xtext.ui.editor.quickfix.IssueResolutionAcceptor
@@ -15,6 +18,7 @@ import org.eclipse.xtext.validation.Issue
  */
 class ServiceDslQuickfixProvider extends DefaultQuickfixProvider {
     static val SKILL = "lemma-smell-refactoring:resolve-non-secured-communication"
+    static val ACCESS_SKILL = "lemma-smell-refactoring:resolve-insufficient-access-control"
 
     /**
      * Offer to propose a patch resolving a non-secured channel.
@@ -71,6 +75,64 @@ throwaway worktree and written to disk for you to review.''',
 
                 // Off the UI thread: a proposal takes minutes, and apply() is
                 // called on it.
+                new ProposeRefactoringJob(request,
+                    SmellRefactoringPreferences.recordRoot).schedule
+            ])
+    }
+
+    /**
+     * Offer to propose a patch closing the operations a service leaves open.
+     *
+     * Proposes, never applies, as [[proposeMutualTls]] does. Before anything
+     * runs a dialog asks which of the service's open operations are to stay
+     * open - a decision the toolchain records rather than makes - and the
+     * request carries the answer, every open operation of the service, and
+     * the skill ``resolve-insufficient-access-control``.
+     */
+    @Fix(InsufficientAccessControlValidator.INSUFFICIENT_ACCESS_CONTROL)
+    def void proposeAccessControl(Issue issue, IssueResolutionAcceptor acceptor) {
+        val causeLabel = issue.dataAt(
+            InsufficientAccessControlValidator.DATA_ROOT_CAUSE_LABEL) ?: "this service"
+        val causeId = issue.dataAt(InsufficientAccessControlValidator.DATA_ROOT_CAUSE_ID)
+        if (causeId === null) {
+            return
+        }
+
+        acceptor.accept(issue,
+            '''Propose closing the open operations behind «causeLabel» (AI — review required)''',
+            '''Asks an AI to write a patch that makes the service's filter chain restrict every
+operation the detection reported as open, except the ones you declare as open on
+purpose. Nothing is applied: the patch is produced in a throwaway worktree and
+written to disk for you to review.''',
+            null,
+            [ element, context |
+                val operation = if (element instanceof Operation) element else null
+                val sourceRoot = SmellRefactoringPreferences.sourceRoot
+                if (sourceRoot.nullOrEmpty) {
+                    askForTheSourceRoot
+                    return
+                }
+
+                val findings = AccessCauseFindings.of(operation)
+                if (findings.empty) {
+                    throw new IllegalStateException(
+                        "The operation this warning marks could not be read back from the model.")
+                }
+                val shell = org.eclipse.ui.PlatformUI.workbench?.activeWorkbenchWindow?.shell
+                val dialog = new OpenOperationsDialog(shell, findings)
+                if (dialog.open != Window.OK) {
+                    return
+                }
+
+                val request = new RefactoringRequest
+                request.rootCauseId = causeId
+                request.rootCauseLabel = causeLabel
+                request.sourceRoot = sourceRoot
+                request.skill = ACCESS_SKILL
+                request.cliCommand = SmellRefactoringPreferences.cliCommand
+                request.access.addAll(findings)
+                request.keepOpen.addAll(dialog.chosen)
+
                 new ProposeRefactoringJob(request,
                     SmellRefactoringPreferences.recordRoot).schedule
             ])

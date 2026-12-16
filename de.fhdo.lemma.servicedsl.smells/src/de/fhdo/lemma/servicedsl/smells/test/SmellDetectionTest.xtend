@@ -7,16 +7,21 @@ import de.fhdo.lemma.operationdsl.diagram.OperationGraph
 import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
+import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.Finding
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
+import de.fhdo.lemma.servicedsl.smells.InsufficientAccessControlDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
+import de.fhdo.lemma.servicedsl.smells.validation.AccessRule
+import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.Outcome
+import de.fhdo.lemma.servicedsl.smells.validation.PathPattern
 import de.fhdo.lemma.servicedsl.smells.validation.RootCause
 import de.fhdo.lemma.servicedsl.smells.refactoring.PatchGuard
 import de.fhdo.lemma.servicedsl.smells.refactoring.ProposalApplication
@@ -32,9 +37,9 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Checks the detection of the two smells this bundle judges:
- * Non-Secured Service-to-Service Communications (§3.7) and Hardcoded secrets
- * (§3.6).
+ * Checks the detection of the three smells this bundle judges:
+ * Non-Secured Service-to-Service Communications (§3.7), Hardcoded secrets
+ * (§3.6) and Insufficient access control (§3.1).
  *
  * Run it from the IDE with "Run As -> Java Application", with this bundle as
  * the working directory. No database and no running Eclipse are needed.
@@ -90,6 +95,21 @@ class SmellDetectionTest {
         credentialFindingsGroupByTheirStore
         theReportNamesTheCredentialAndNotItsValue
         bothSmellsAreJudgedFromOneGraph
+        aPathPatternCoversWhatSpringCovers
+        aChainWithoutAuthorizationIsTheSmell
+        anInlinePermitAllIsTheSmell
+        aDeclaredExceptionIsListedNotReported
+        aGuardedOperationIsNotTheSmell
+        anAnnotationGuardsOnlyWhereMethodSecurityIsEnabled
+        whatTheChainReaderCouldNotReadIsNotDecided
+        anUnmatchedOperationIsNotDecided
+        aServiceWithNoChainFactIsCountedApart
+        accessFindingsGroupByTheirService
+        accessVerdictsAreSharedWithTheEditor
+        theReportHasAnAccessSection
+        accessFindingsBecomeOneRequestPerService
+        theAccessPromptNamesWhatStaysOpen
+        anAccessProposalIsRecordedAsItsOwnSmell
 
         println('''
         ---
@@ -1324,4 +1344,352 @@ class SmellDetectionTest {
             paths.exists[contains("DataLoader") || contains("SECURITY_REVIEW")], false)
     }
 
+    // ------------------------------------------------------------------
+    // §3.1 Insufficient access control
+
+    private def static AccessResult judgeAccess(String fixture) {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + fixture) as Path
+        ])
+        return new InsufficientAccessControlDetector().detect(graph)
+    }
+
+    /**
+     * The one piece of Spring's semantics the decision needs: whether a
+     * pattern covers an address. Catches a matcher that treats ``**`` as one
+     * segment, or ``{id}`` as a literal, either of which reports an operation
+     * under ``/customers/**`` as unmatched.
+     */
+    private def static void aPathPatternCoversWhatSpringCovers() {
+        check("** spans several segments", PathPattern.matches("/customers/**", "/customers/1/address"), true)
+        check("and none", PathPattern.matches("/customers/**", "/customers"), true)
+        check("a variable in the address is one segment",
+            PathPattern.matches("/customers/**", "/customers/{id}"), true)
+        check("a literal segment has to match",
+            PathPattern.matches("/customers/**", "/cities/{postalCode}"), false)
+        check("* stays inside a segment", PathPattern.matches("/customers*", "/customers"), true)
+        check("so it does not cross a slash", PathPattern.matches("/customers*", "/customers/1"), false)
+        check("an exact pattern matches itself", PathPattern.matches("/actuator", "/actuator"), true)
+        check("and nothing below it", PathPattern.matches("/actuator", "/actuator/health"), false)
+        check("a trailing slash is no segment", PathPattern.matches("/ws", "/ws/"), true)
+        check("the address joins interface and operation",
+            PathPattern.join("/customers", "/{id}"), "/customers/{id}")
+        check("with nothing on the operation", PathPattern.join("/customers", null), "/customers")
+    }
+
+    /**
+     * A chain that declares no authorization: the shape of two of Lakeside
+     * Mutual's backends, whose own comment says the API is accessible
+     * without authentication. Catches a rule that reads "no rule" as
+     * "nothing to report".
+     */
+    private def static void aChainWithoutAuthorizationIsTheSmell() {
+        val result = judgeAccess("/access.services")
+        val finding = result.findings.findFirst[service == "Open" && operation == "create"]
+
+        check("an operation behind a chain that authorizes nothing is a finding",
+            finding !== null, true)
+        check("the reason says why", finding?.reason?.contains("declares no authorization"), true)
+        check("the finding carries the operation's address", finding?.path, "/policies")
+        check("and its method", finding?.verb, "POST")
+        check("its cause is the service's chain", finding?.rootCauseId, "access:Open")
+        check("the evidence is the chain fact",
+            finding?.evidence?.exists[contains("SecurityFilterChain")], true)
+    }
+
+    /**
+     * ``permitAll`` written inline, as opposed to from a constant. Catches a
+     * rule that treats every ``permitAll`` as a declared exception.
+     */
+    private def static void anInlinePermitAllIsTheSmell() {
+        val result = judgeAccess("/access.services")
+        val finding = result.findings.findFirst[service == "Guarded" && operation == "status"]
+
+        check("an operation an inline permitAll opens is a finding", finding !== null, true)
+        check("the reason names the rule", finding?.reason?.contains("/public/**"), true)
+        check("and says nothing declared it open",
+            finding?.reason?.contains("nothing says that was intended"), true)
+        check("the evidence carries the rule",
+            finding?.evidence?.exists[contains("/public/**")], true)
+    }
+
+    /**
+     * ``/cities/**`` from the whitelist constant: open on purpose. Catches a
+     * rule that reports a deliberate exception as an oversight, and one that
+     * drops it from the report altogether.
+     */
+    private def static void aDeclaredExceptionIsListedNotReported() {
+        val result = judgeAccess("/access.services")
+
+        check("an operation a named constant opens is no finding",
+            result.findings.exists[service == "Guarded" && operation == "forPostalCode"], false)
+        check("it is listed as open on purpose",
+            result.declaredOpen.exists[contains("forPostalCode")], true)
+        check("with the reason", result.declaredOpen.exists[contains("named constant")], true)
+        check("and not as guarded", result.guarded.exists[contains("forPostalCode")], false)
+    }
+
+    /**
+     * The guarded cases: anyRequest().authenticated(), a role on a path, and
+     * an annotation where method security is enabled. Catches a rule that
+     * judges from the annotation alone - which would report list and get -
+     * and one that ignores the order of the rules.
+     */
+    private def static void aGuardedOperationIsNotTheSmell() {
+        val result = judgeAccess("/access.services")
+
+        check("anyRequest().authenticated() guards what no earlier rule took",
+            result.guarded.exists[contains("Customers.list") && contains("any other request")], true)
+        check("a path rule with a role guards its operation",
+            result.guarded.exists[contains("Admin.reset") && contains("ADMIN")], true)
+        check("an annotation guards its operation where method security is on",
+            result.guarded.exists[contains("Customers.remove") && contains("@preAuthorize")], true)
+        check("none of them is a finding",
+            result.findings.exists[service == "Guarded" && operation != "status"], false)
+        check("the OPTIONS rule for /** opens nothing else",
+            result.findings.exists[service == "Guarded" && reason.contains("/** for OPTIONS")], false)
+    }
+
+    /**
+     * ``@PreAuthorize`` on a service whose chain does not enable method
+     * security is a comment. Catches a rule that counts the annotation
+     * without the ``methodSecurity`` fact.
+     */
+    private def static void anAnnotationGuardsOnlyWhereMethodSecurityIsEnabled() {
+        val result = judgeAccess("/access.services")
+        val ignored = result.findings.findFirst[service == "Open" && operation == "get"]
+        val honoured = result.findings.findFirst[service == "Annotated" && operation == "get"]
+
+        check("an annotation without method security does not guard", ignored !== null, true)
+        check("and the reason says so", ignored?.reason?.contains("no effect"), true)
+        check("the same annotation with method security does", honoured === null, true)
+        check("while the unannotated operation beside it is a finding",
+            result.findings.exists[service == "Annotated" && operation == "create"], true)
+    }
+
+    /**
+     * What the reader could not read: an unresolved rule, a chain whose
+     * block it could not open. Catches a rule that reads ``unresolved`` as
+     * open, or as guarded.
+     */
+    private def static void whatTheChainReaderCouldNotReadIsNotDecided() {
+        val result = judgeAccess("/access.services")
+
+        check("an operation an unresolved rule matches is undecided",
+            result.undecided.exists[contains("Orders.list")], true)
+        check("not a finding", result.findings.exists[service == "Helper"], false)
+        check("and not guarded, although anyRequest().authenticated() follows",
+            result.guarded.exists[contains("Orders.list")], false)
+        check("an unreadable chain leaves its operations undecided",
+            result.undecided.exists[contains("Items.list")], true)
+        check("with the reason", result.undecided.exists[contains("could not read")], true)
+    }
+
+    /**
+     * An operation no rule matches. Spring Security 6 denies it, the chain
+     * before 5.7 permits it, and the models do not state the version - so
+     * this is undecided, where the plan said finding. Catches a rule that
+     * guesses either way.
+     */
+    private def static void anUnmatchedOperationIsNotDecided() {
+        val result = judgeAccess("/access.services")
+
+        check("an unmatched operation is undecided",
+            result.undecided.exists[contains("Reports.list")], true)
+        check("the reason names the version question",
+            result.undecided.exists[contains("Reports.list") && contains("version")], true)
+        check("it is not a finding", result.findings.exists[service == "FallThrough"], false)
+        check("and not guarded", result.guarded.exists[contains("Reports.list")], false)
+    }
+
+    /**
+     * A service with no chain fact at all. Catches a rule that calls it
+     * clean: a Node service whose router this reader does not open looks
+     * exactly like a service that authorizes nothing.
+     */
+    private def static void aServiceWithNoChainFactIsCountedApart() {
+        val result = judgeAccess("/access.services")
+
+        check("a service with no chain fact is not judged",
+            result.unexamined.contains("Unexamined"), true)
+        check("its operations are not findings",
+            result.findings.exists[service == "Unexamined"], false)
+        check("and not guarded", result.guarded.exists[contains("Risk.assess")], false)
+        check("and that is the only one", result.unexamined.size, 1)
+    }
+
+    /**
+     * Findings group by the service whose chain it is, because the
+     * refactoring is one chain per service. Catches grouping by operation,
+     * which would make every door its own repair.
+     */
+    private def static void accessFindingsGroupByTheirService() {
+        val result = judgeAccess("/access.services")
+
+        check("four findings over the fixture", result.findings.size, 4)
+        check("from three causes", result.byRootCause.size, 3)
+        check("the open service's two operations are one cause",
+            result.byRootCause.get("access:Open")?.size, 2)
+        check("the inline permitAll is the guarded service's own cause",
+            result.byRootCause.get("access:Guarded")?.size, 1)
+        check("and the cause reads as the service's access control",
+            result.byRootCause.get("access:Open")?.head?.rootCauseLabel, "the access control of Open")
+        check("three services are affected", result.servicesAffected, 3)
+    }
+
+    /**
+     * The verdict is one function of plain values, which is why the editor
+     * and the command line cannot disagree. Catches a change to the detector
+     * that the validator does not see.
+     */
+    private def static void accessVerdictsAreSharedWithTheEditor() {
+        val open = new AccessRule("/public/**", "permitAll")
+        val declared = new AccessRule("/cities/**", "permitAll")
+        declared.declaredOpen = true
+        val guard = new AccessRule("anyRequest", "authenticated")
+        val options = new AccessRule("/**", "permitAll")
+        options.method = "OPTIONS"
+        val rules = #[options, declared, open, guard]
+
+        check("an inline permitAll is the smell",
+            AccessVerdict.of("configured", true, null, null, rules, "/public/status", "GET").smell, true)
+        check("a declared one is not",
+            AccessVerdict.of("configured", true, null, null, rules, "/cities/8000", "GET").outcome,
+            AccessVerdict.Outcome.DECLARED_OPEN)
+        check("anyRequest guards the rest",
+            AccessVerdict.of("configured", true, null, null, rules, "/customers", "GET").outcome,
+            AccessVerdict.Outcome.GUARDED)
+        check("a method-limited rule does not open another method",
+            AccessVerdict.of("configured", true, null, null, rules, "/customers", "GET").smell, false)
+        check("but opens its own",
+            AccessVerdict.of("configured", true, null, null, rules, "/customers", "OPTIONS").smell, true)
+        check("an operation with no verb does not take a method-limited rule",
+            AccessVerdict.of("configured", true, null, null, rules, "/customers", null).outcome,
+            AccessVerdict.Outcome.GUARDED)
+        check("no chain at all is undecided",
+            AccessVerdict.of(null, false, null, null, rules, "/customers", "GET").outcome,
+            AccessVerdict.Outcome.UNDECIDED)
+        check("a chain with no authorization is the smell",
+            AccessVerdict.of("none", false, null, null, emptyList, "/x", "GET").smell, true)
+        check("unless the annotation is honoured",
+            AccessVerdict.of("none", true, "isAuthenticated()", "preAuthorize", emptyList, "/x", "GET").outcome,
+            AccessVerdict.Outcome.GUARDED)
+        check("an address the rules do not cover is undecided",
+            AccessVerdict.of("configured", true, null, null, #[open], "/orders", "GET").outcome,
+            AccessVerdict.Outcome.UNDECIDED)
+    }
+
+    /**
+     * The report has a section for the smell, and the two others keep
+     * theirs. Catches a report that drops a section when another smell has
+     * nothing.
+     */
+    private def static void theReportHasAnAccessSection() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/access.services") as Path
+        ])
+        val report = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new CredentialResult, new InsufficientAccessControlDetector().detect(graph),
+            graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + InsufficientAccessControlDetector.SMELL), true)
+        check("it names the refactoring the paper suggests", report.contains("Use OAuth 2.0"), true)
+        check("it counts the operations", report.contains("| Operations anyone may invoke | 4 |"), true)
+        check("it names an open operation", report.contains("Policies.create"), true)
+        check("it says what has to change", report.contains("access:Open"), true)
+        check("it lists the declared exception apart",
+            report.contains("### Open on purpose") && report.contains("forPostalCode"), true)
+        check("it names the service with no fact", report.contains("Unexamined"), true)
+        check("a run without the credential detection still omits that section",
+            report.contains("## " + HardcodedSecretsDetector.SMELL), false)
+    }
+
+    /**
+     * One request per service whose chain leaves operations open, carrying
+     * which of them the user keeps open. Catches grouping by operation, and
+     * a keepOpen list that leaks into the wrong service's request.
+     */
+    private def static void accessFindingsBecomeOneRequestPerService() {
+        val result = judgeAccess("/access.services")
+        val requests = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Public.status", "Policies.create", "Nowhere.nothing"])
+
+        check("one request per service, not per operation", requests.size, 3)
+        check("every finding lands in a request",
+            requests.map[access.size].reduce[a, b | a + b], result.findings.size)
+        check("a request is valid without a channel or credential finding",
+            requests.forall[valid], true)
+        check("and knows it is about access control", requests.forall[forAccess], true)
+        val open = requests.findFirst[rootCauseId == "access:Open"]
+        check("a request keeps only its own operations open",
+            open?.keepOpen, #["Policies.create"])
+        check("the guarded service's request keeps its own",
+            requests.findFirst[rootCauseId == "access:Guarded"]?.keepOpen, #["Public.status"])
+        check("a request names the other services' chains as out of scope",
+            open?.otherCauses?.exists[contains("Guarded")], true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(open).contains("access-open"), true)
+    }
+
+    /**
+     * The §3.1 prompt: the skill, the operations, what stays open, and the
+     * constraint that forbids resolving a finding by whitelisting it.
+     * Catches a prompt that falls back to the §3.7 text.
+     */
+    private def static void theAccessPromptNamesWhatStaysOpen() {
+        val result = judgeAccess("/access.services")
+        val request = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Policies.create"]).findFirst[rootCauseId == "access:Open"]
+        val prompt = PromptBuilder.request(request)
+        val constraints = PromptBuilder.constraints(request)
+
+        check("the prompt is deterministic", prompt, PromptBuilder.request(request))
+        check("it names the skill", prompt.contains("resolve-insufficient-access-control"), true)
+        check("it names the smell", prompt.contains(AccessVerdict.SMELL), true)
+        check("and cites the paper", prompt.contains(AccessVerdict.REFERENCE), true)
+        check("it names an open operation with its method and address",
+            prompt.contains("Policies.create") && prompt.contains("POST") && prompt.contains("/policies"), true)
+        check("it says which operation stays open",
+            prompt.contains("## To stay open") && prompt.contains("- Policies.create"), true)
+        check("and that the other is closed", prompt.contains("every other operation above is closed"), true)
+        check("it carries the evidence as the model wrote it",
+            prompt.contains("SecurityFilterChain(authorization = \"none\""), true)
+        check("the constraints are the §3.1 ones",
+            constraints.contains("whitelist constant"), true)
+        check("and forbid an unreadable chain", constraints.contains("unresolved"), true)
+        val closeAll = RefactoringRequests.ofAccess(result, "/tmp/system", "s", emptyList)
+            .findFirst[rootCauseId == "access:Open"]
+        check("a request with nothing to keep open says so",
+            PromptBuilder.request(closeAll).contains("None. Close every operation above."), true)
+    }
+
+    /**
+     * A recorded §3.1 proposal names its smell, so the apply commit does.
+     * Catches a record that reads as §3.7 for want of a smell line.
+     */
+    private def static void anAccessProposalIsRecordedAsItsOwnSmell() {
+        val result = judgeAccess("/access.services")
+        val request = RefactoringRequests.ofAccess(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-insufficient-access-control",
+            #["Policies.create"]).findFirst[rootCauseId == "access:Open"]
+        val folder = Files.createTempDirectory("lemma-access-record")
+        val proposal = new de.fhdo.lemma.servicedsl.smells.refactoring.Proposal
+        proposal.patch = "diff --git a/x b/x\n"
+        val written = ProposalRecord.write(folder, request, proposal, "skill text")
+        val recorded = RecordedProposal.at(written)
+
+        check("the record names the smell", recorded.smell, AccessVerdict.SMELL)
+        check("and knows it is about access", recorded.forAccess, true)
+        check("not about credentials", recorded.forCredentials, false)
+        check("the commit message cites §3.1",
+            recorded.commitMessage.contains("§3.1, " + AccessVerdict.SMELL), true)
+        check("and its subject carries a verb",
+            recorded.commitMessage.startsWith("Enforce the access control of Open\n"), true)
+        check("the record states what stays open",
+            Files.readString(written.resolve("model.txt")).contains("keepOpen      Policies.create"), true)
+    }
 }

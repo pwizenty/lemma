@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.AccessFinding
 import de.fhdo.lemma.servicedsl.smells.CredentialFinding
 import de.fhdo.lemma.servicedsl.smells.Finding
 import java.util.List
@@ -53,6 +54,22 @@ class RefactoringRequest {
     String mechanism
 
     /**
+     * Every open operation this cause explains, for a §3.1 request: the
+     * filter chain of one service.
+     */
+    @Accessors
+    val List<AccessFinding> access = newLinkedList
+
+    /**
+     * The operations of a §3.1 request that are to stay open, named as
+     * ``Interface.operation``, chosen by the user. Only these may the
+     * proposer declare as exceptions; every other reported operation is
+     * closed. A decision the toolchain records rather than makes.
+     */
+    @Accessors
+    val List<String> keepOpen = newLinkedList
+
+    /**
      * The checked-out system the patch is for. The proposer works in a
      * throwaway worktree of it and never writes here.
      */
@@ -99,8 +116,8 @@ class RefactoringRequest {
     String base
 
     def boolean isValid() {
-        return (!findings.empty || !credentials.empty) && !rootCauseId.nullOrEmpty
-            && !sourceRoot.nullOrEmpty
+        return (!findings.empty || !credentials.empty || !access.empty)
+            && !rootCauseId.nullOrEmpty && !sourceRoot.nullOrEmpty
     }
 
     /**
@@ -112,9 +129,16 @@ class RefactoringRequest {
     }
 
     /**
+     * Whether this request is about one service's access control, §3.1.
+     */
+    def boolean isForAccess() {
+        return !access.empty
+    }
+
+    /**
      * How many findings it carries, whichever kind.
      */
     def int findingCount() {
-        return findings.size + credentials.size
+        return findings.size + credentials.size + access.size
     }
 }

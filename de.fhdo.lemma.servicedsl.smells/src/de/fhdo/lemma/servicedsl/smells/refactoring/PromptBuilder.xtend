@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 
@@ -73,7 +74,64 @@ class PromptBuilder {
      * ones, every other the §3.7 ones.
      */
     static def String constraints(RefactoringRequest request) {
-        return if (request !== null && request.forCredentials) credentialConstraints else constraints
+        if (request !== null && request.forCredentials) {
+            return credentialConstraints
+        }
+        if (request !== null && request.forAccess) {
+            return accessConstraints
+        }
+        return constraints
+    }
+
+    /**
+     * The invariant constraints of a §3.1 proposal.
+     *
+     * The one this smell adds is about the whitelist: a finding resolved by
+     * moving its path into the named constant clears the detection and widens
+     * the attack surface, so the constant may only grow by what the request
+     * names as to stay open, and the verifying toolchain diffs it. The rest
+     * is what keeps the chain readable to the reconstruction, because a chain
+     * it cannot read makes the service not decidable and the cause neither
+     * gone nor present.
+     */
+    static def String accessConstraints() {
+        return '''
+        You are resolving a security smell in a microservice system, inside a
+        throwaway git worktree. Hard constraints, which override anything else:
+
+        - Change application-level configuration and code only. Never
+          Kubernetes manifests, never a service mesh, never a gateway in front
+          of the system: the verifying toolchain reads the service's own
+          Spring Security configuration and nothing else.
+        - Never open an operation the request does not name as one to stay
+          open. Adding a reported path to the whitelist constant clears the
+          finding and widens the attack surface; the verifying toolchain diffs
+          the constant against the request.
+        - Never resolve a finding with permitAll, a removed filter, a disabled
+          credential check or a disabled CSRF protection.
+        - Keep the chain readable: matcher-terminal pairs inside the one
+          authorizeHttpRequests lambda, patterns as string literals or a
+          String[] constant of the same class, terminals from permitAll,
+          authenticated, denyAll, hasRole, hasAnyRole, hasAuthority,
+          hasAnyAuthority. A pattern from a method call, a Customizer built
+          elsewhere or an access(...) expression reconstructs as unresolved,
+          and the verifying toolchain fails the patch for it.
+        - Never introduce an authorization server, an issuer or a user store
+          the system does not have. Use the authentication the service already
+          performs.
+        - Never edit a .services, .data or .operation file. They are
+          reconstructed output, not input.
+        - Never disable a test or weaken an assertion. Giving a test the
+          credential the service already accepts is allowed and expected.
+        - The test suite must still pass on a CLEAN CHECKOUT of your patch.
+        - Stay inside this worktree.
+
+        Work autonomously. Do not ask questions; make the reasonable choice and
+        record it in REFACTORING-NOTES.md at the repository root, listing what
+        you changed, which operations you closed and with what rule, which
+        you declared open and why the request allowed it, and anything you
+        could not verify.
+        '''.toString
     }
 
     /**
@@ -132,6 +190,9 @@ class PromptBuilder {
     static def String request(RefactoringRequest request) {
         if (request.forCredentials) {
             return credentialRequest(request)
+        }
+        if (request.forAccess) {
+            return accessRequest(request)
         }
         val first = request.findings.head
         return '''
@@ -250,6 +311,83 @@ class PromptBuilder {
         - the system starts with the values supplied through «mechanism.label»
 
         The literature's refactoring for this smell is: «CredentialVerdict.REFACTORING».
+        '''.toString
+    }
+
+    /**
+     * A §3.1 request: the open operations of one service's chain, which of
+     * them are to stay open, and what is out of scope.
+     */
+    private static def String accessRequest(RefactoringRequest request) {
+        val service = request.access.head?.service ?: "the service"
+        return '''
+        Use the skill «request.skill».
+
+        ## Finding
+
+        Security smell: «AccessVerdict.SMELL» («AccessVerdict.REFERENCE»).
+
+        «request.access.size» operation(s) of **«service»** may be invoked by
+        anyone who reaches the service, and share one cause:
+        **«request.rootCauseLabel»**. Resolve the cause, which means its
+        filter chain closes every operation below that is not named as one to
+        stay open, and states the ones that are as declared exceptions.
+
+        ## The facts, as the reconstructed LEMMA service model states them
+
+        «FOR finding : request.access»
+        **«finding.anInterface».«finding.operation»** («finding.verb ?: "any method"» `«finding.path ?: "<no address>"»`)
+        «IF !finding.reason.nullOrEmpty»
+        Judged: «finding.reason»
+        «ENDIF»
+        «FOR item : finding.evidence»
+            «item»
+        «ENDFOR»
+
+        «ENDFOR»
+        The models carry no file paths by design. Locate the service's security
+        configuration class and the controllers of the operations yourself.
+
+        ## To stay open
+
+        «IF request.keepOpen.empty»
+        None. Close every operation above.
+        «ELSE»
+        Only these operations may be declared open, through a named constant of
+        the configuration class; every other operation above is closed:
+        «FOR name : request.keepOpen»
+        - «name»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Scope
+
+        This cause only: «request.rootCauseLabel».
+        «IF !request.otherCauses.empty»
+
+        Do NOT touch the following, which are separate causes handled by their
+        own proposals:
+        «FOR other : request.otherCauses»
+        - «other»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Done when
+
+        - the service's SecurityFilterChain reconstructs with
+          authorization = "configured", not "unresolved"
+        - every operation above that is not named as to stay open matches an
+          AccessRule granting authenticated, hasRole or hasAuthority, or
+          carries a PreAuthorize with method security enabled
+        - every operation named as to stay open matches an AccessRule with
+          permitAll and declaredOpen = true, and no other operation does
+        - every affected service still compiles
+        - the test suite still passes on a clean checkout of your patch
+        - the system starts, a request to a closed operation without a
+          credential is refused, and a request to a declared exception still
+          answers as before
+
+        The literature's refactoring for this smell is: «AccessVerdict.REFACTORING».
         '''.toString
     }
 }

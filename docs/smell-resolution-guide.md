@@ -1,14 +1,17 @@
 # Resolving security smells
 
-How to detect two security smells of Ponce et al. (2022) in LEMMA models -
-**§3.7, Non-Secured Service-to-Service Communications** in the service models
-and **§3.6, Hardcoded Secrets** in the operation model - propose a refactoring
-for a finding, and decide whether the refactoring worked — from the Eclipse
-editor or from a shell.
+How to detect three security smells of Ponce et al. (2022) in LEMMA models -
+**§3.7, Non-Secured Service-to-Service Communications** and **§3.1,
+Insufficient access control** in the service models, **§3.6, Hardcoded
+Secrets** in the operation model - propose a refactoring for a finding, and
+decide whether the refactoring worked — from the Eclipse editor or from a
+shell.
 
 Measured end to end on Lakeside Mutual: §3.7 **9 findings → 0**, with the
 system still running; §3.6 **12 credentials in the repository → 0** over
-three generated proposals, each passing all five gates.
+three generated proposals, each passing all five gates; §3.1 **18 operations
+anyone may invoke → 0** over two generated proposals, each REPAIR COMPLETE on
+six gates (MRF `validation/2026-12-16-access-control/`).
 
 ## What this does, and what it does not
 
@@ -104,6 +107,20 @@ recipe. The same preferences, job and review dialog as the §3.7 fix. Three
 runs clear a system with three stores; run them in sequence on one worktree,
 so each proposal sees what the previous one left.
 
+A §3.1 finding shows in the `.services` editor as a warning on the
+**operation** anyone may invoke (`InsufficientAccessControlValidator`, reading
+the `SecurityFilterChain` and `AccessRule` aspects of the microservice and the
+operation's own address). Its `Ctrl+1` entry is *"Propose closing the open
+operations behind the access control of PolicyManagement (AI — review
+required)"*. Before anything runs a dialog lists **every open operation of
+the service** with a checkbox: tick the ones that are open on purpose - a
+health check, a public lookup - and the proposal declares them as exceptions
+through a named constant the reconstruction reads as `declaredOpen`;
+everything unticked is closed. The answer goes into the request and the
+record (`keepOpen` in `model.txt`), the skill is
+`resolve-insufficient-access-control`, and the verification diffs the
+whitelist against it. One proposal handles one service's chain.
+
 ## A4. Invoke it
 
 `Ctrl+1` on a warned line offers, for example:
@@ -192,7 +209,10 @@ covers, the evidence as the models state it, and what is **out of scope**. Tell
 it to use the skill `lemma-smell-refactoring:resolve-non-secured-communication`.
 For a §3.6 finding the skill is
 `lemma-smell-refactoring:resolve-hardcoded-secrets`, and the request names a
-`credential:<kind>` cause instead of a channel.
+`credential:<kind>` cause instead of a channel. For a §3.1 finding it is
+`lemma-smell-refactoring:resolve-insufficient-access-control`, the cause is
+`access:<Service>`, and the request carries a *To stay open* list - empty
+means close everything.
 
 Two traps worth knowing before you read `result.json`:
 
@@ -233,6 +253,14 @@ clean-room build finds it.
 
 **A skipped gate is not a passed one.** `PARTIAL` means the refactoring has not
 been shown to resolve the smell, only that nothing checked contradicts it.
+
+For a §3.6 cause a fifth gate, `secrets`, greps the patch for every value the
+baseline reported as literal. For a §3.1 cause two checks run inside the
+`smell` gate: `whitelist`, no operation of the service is declared open after
+the patch that was not before unless the record's `keepOpen` names it; and
+`readable`, the service's chain still reconstructs as rules rather than as
+`unresolved` - a chain rewritten into a helper method makes the cause neither
+gone nor present.
 
 Useful options:
 
@@ -285,7 +313,7 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 
 ## Known limits
 
-- **Only §3.7 and §3.6.** The other eight smells of the paper have no detection.
+- **Only §3.7, §3.6 and §3.1.** The other seven smells of the paper have no detection.
 - **Only application-level configuration.** A service-mesh refactoring is
   excluded because MRF does not read Kubernetes manifests, so it could not be
   verified.

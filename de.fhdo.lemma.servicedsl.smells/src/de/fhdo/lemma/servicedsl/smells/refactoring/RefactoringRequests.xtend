@@ -1,5 +1,6 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
+import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import java.util.List
@@ -64,6 +65,43 @@ class RefactoringRequests {
             request.sourceRoot = sourceRoot
             request.skill = skill
             request.mechanism = SecretMechanism.of(mechanism).id
+            for (other : grouped.entrySet) {
+                if (other.key != group.key) {
+                    request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)
+                }
+            }
+            requests.add(request)
+        }
+        return requests
+    }
+
+    /**
+     * One request per access cause - one per service whose chain leaves
+     * operations open - in the order the causes were first met, each
+     * carrying which of its operations are to stay open.
+     *
+     * The cause is the service's filter chain, so a request holds every open
+     * operation of that service, and names the other services' chains as out
+     * of scope. ``keepOpen`` is the user's list; a request built without one
+     * closes everything it carries.
+     */
+    static def List<RefactoringRequest> ofAccess(AccessResult result, String sourceRoot,
+        String skill, List<String> keepOpen) {
+        val requests = <RefactoringRequest>newLinkedList
+        val grouped = result.byRootCause
+
+        for (group : grouped.entrySet) {
+            val request = new RefactoringRequest
+            request.rootCauseId = group.key
+            request.rootCauseLabel = group.value.head?.rootCauseLabel ?: group.key
+            request.access.addAll(group.value)
+            request.sourceRoot = sourceRoot
+            request.skill = skill
+            if (keepOpen !== null) {
+                request.keepOpen.addAll(keepOpen.filter[name |
+                    group.value.exists[(anInterface + "." + operation) == name]
+                ])
+            }
             for (other : grouped.entrySet) {
                 if (other.key != group.key) {
                     request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)
