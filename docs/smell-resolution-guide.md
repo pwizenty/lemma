@@ -1,12 +1,14 @@
-# Resolving the non-secured communication smell
+# Resolving security smells
 
-How to detect security smell **§3.7, Non-Secured Service-to-Service
-Communications** (Ponce et al. 2022) in LEMMA service models, propose a
-refactoring for it, and decide whether the refactoring worked — from the
-Eclipse editor or from a shell.
+How to detect two security smells of Ponce et al. (2022) in LEMMA models -
+**§3.7, Non-Secured Service-to-Service Communications** in the service models
+and **§3.6, Hardcoded Secrets** in the operation model - propose a refactoring
+for a finding, and decide whether the refactoring worked — from the Eclipse
+editor or from a shell.
 
-Measured end to end on Lakeside Mutual: **9 findings → 0**, with the system
-still running.
+Measured end to end on Lakeside Mutual: §3.7 **9 findings → 0**, with the
+system still running; §3.6 **12 credentials in the repository → 0** over
+three generated proposals, each passing all five gates.
 
 ## What this does, and what it does not
 
@@ -283,7 +285,7 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 
 ## Known limits
 
-- **Only §3.7.** The other nine smells of the paper have no detection.
+- **Only §3.7 and §3.6.** The other eight smells of the paper have no detection.
 - **Only application-level configuration.** A service-mesh refactoring is
   excluded because MRF does not read Kubernetes manifests, so it could not be
   verified.
