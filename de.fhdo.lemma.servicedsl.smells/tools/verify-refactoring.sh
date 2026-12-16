@@ -510,7 +510,15 @@ if git -C "$SOURCE" worktree add --detach "$WORK" "$BASE" > /dev/null 2>&1 \
     generate_material "$WORK"; MATERIAL_STATUS=$?
 
     if (( MATERIAL_STATUS == NO_MATERIAL )); then
-        skip "inplace" "no key-material command and none found in the patch, so this would only repeat the clean gate"
+        # A patch that generates nothing has no in-place build distinct from
+        # the clean one: the clean gate measured it. Passed on the clean
+        # gate's verdict rather than skipped, because a skip reads as "not
+        # measured" and this was - every §3.1 patch is of this kind.
+        if printf '%s\n' "${PASSED[@]}" | grep -q '^clean'; then
+            pass "inplace: no key material to generate, so the clean build is the build in place"
+        else
+            skip "inplace" "no key-material command and none found in the patch, and the clean gate did not pass, so there is nothing further to measure"
+        fi
     else
         if (( MATERIAL_STATUS != 0 )); then
             fail "inplace" "the key-material command failed, so the patch cannot be built at all"
