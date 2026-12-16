@@ -204,7 +204,7 @@ java de.fhdo.lemma.servicedsl.smells.test.SmellDetectionTest
 python3 ../de.fhdo.lemma.diagram.common/tools/check-bundle-requires.py .
 ```
 
-207 checks, no database and no running Eclipse. The fixtures under `test/` carry
+258 checks, no database and no running Eclipse. The fixtures under `test/` carry
 what no sample system has — TLS anywhere, a TLS broker, a callee with both kinds
 of connector — because **neither Lakeside Mutual nor park-and-charge configures
 TLS at all**. So the rule's *negative* case is fixture-only.
@@ -241,7 +241,7 @@ extracting it, a third would.
 Whether the menu entry appears on a `.services` selection and whether the
 handler resolves in a running workbench. Both detectors and the report were
 exercised headlessly against the models generated from the real database, and
-produced the eleven channel findings and the ten credential findings above.
+produced the eleven channel findings and the twelve credential findings above.
 
 ## The second way: a warning in the model editor
 

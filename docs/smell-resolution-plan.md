@@ -96,7 +96,8 @@ it. "Remove the plaintext connector" belongs in the system prompt and is
 ultimately settled by the verify step.
 
 **One skill per smell** **[decided]**, but only §3.7's is written now - it is the
-only smell that can be detected, so the only one with findings to act on. Named
+only smell that can be detected, so the only one with findings to act on
+(§3.6's, `resolve-hardcoded-secrets`, followed on 2026-12-16). Named
 action-first with the section cited in its description, matching the MRF
 convention (`write-adr`, `add-golden-fixture`):
 
@@ -279,7 +280,8 @@ re-run.
 ## 8. Deliberately not in this plan
 
 - **The other nine smells.** One skill per smell is the shape, but only §3.7 is
-  detectable, so the rest would be unexercised files.
+  detectable, so the rest would be unexercised files. (§3.6 has since been
+  detected and resolved the same way; see `smell-resolution-guide.md`.)
 - **§3.8 Unauthenticated traffic**, even though the fifth outcome is exactly its
   hook. Its detection does not exist yet.
 - **Service-mesh refactoring**, until MRF reads manifests (backlog A4).
