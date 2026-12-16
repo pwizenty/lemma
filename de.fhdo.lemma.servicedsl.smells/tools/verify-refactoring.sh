@@ -28,6 +28,22 @@
 #              the reconstruction could not read: a chain rewritten into a
 #              helper method makes the cause neither gone nor present
 #
+# Two checks and two probes run for an exposure cause only (§3.2, Publicly
+# accessible microservices):
+#
+#   onhost     no node is listed as reachable from the host alone after the
+#              patch that was not before, unless the record's keepOnHost
+#              names it: a backend moved from 0.0.0.0 to 127.0.0.1 clears
+#              the finding, and whether that was wanted is the user's answer
+#   nodes      the deployment judged for exposure has as many nodes after
+#              the patch as before: a finding resolved by deleting the
+#              service from the Compose file is a node lost, not a port closed
+#   probes     inside the start gate, from the host: the gateway answers,
+#              and a port the baseline reported as published no longer
+#              accepts a connection. The second is the negative direction,
+#              and it is the one that proves the patch did what the model
+#              says
+#
 # A fifth gate runs for a credential cause only (§3.6, Hardcoded secrets):
 #
 #   5. secrets the patch states none of the values the baseline reported as
@@ -312,7 +328,7 @@ echo
 # Only a real cause id counts. A record may carry prose there - the
 # ablation's says "(none given ...)" - and a gate that took the first word
 # regardless would announce a cause of "(none" and check for it.
-CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access):/ { print $2; exit }' \
+CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access|exposure):/ { print $2; exit }' \
     "$PROPOSAL/model.txt" 2>/dev/null)"
 
 # Which count the smell gate reads. The report counts §3.7 under "Findings",
@@ -322,6 +338,7 @@ CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access):/ { pr
 COUNT_ROW='| Findings |'
 CREDENTIAL_CAUSE=0
 ACCESS_CAUSE=0
+EXPOSURE_CAUSE=0
 if [[ "$CAUSE" == credential:* ]]; then
     COUNT_ROW='| Credentials kept in the repository |'
     CREDENTIAL_CAUSE=1
@@ -330,6 +347,10 @@ elif [[ "$CAUSE" == access:* ]]; then
     # what the two access checks below look for.
     COUNT_ROW='| Operations anyone may invoke |'
     ACCESS_CAUSE=1
+elif [[ "$CAUSE" == exposure:* ]]; then
+    # §3.2 counts nodes, one per door of the deployment.
+    COUNT_ROW='| Nodes reachable from outside |'
+    EXPOSURE_CAUSE=1
 fi
 
 BEFORE=""
@@ -471,6 +492,120 @@ access_checks() {
     fi
 }
 
+# The two §3.2 checks, over the two reports.
+#   $1  the report before the patch
+#   $2  the report after it
+exposure_section_entries() {
+    # The entries of one "### heading" of the exposure section, as the
+    # node's name each.
+    awk -v heading="$2" -v smell="## Publicly accessible microservices" '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && index($0, "### ") == 1 { current = $0; next }
+        inside && current == heading && /^- / { sub(/^- /, ""); sub(/ .*/, ""); print }
+    ' "$1"
+}
+
+exposure_checks() {
+    local before="$1" after="$2"
+    local keep
+    keep="$(awk '$1 == "keepOnHost" { $1 = ""; sub(/^ /, ""); sub(/ \(chosen by the user\)$/, ""); print }' \
+        "$PROPOSAL/model.txt" 2>/dev/null | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^none$' || true)"
+
+    local added=() entry
+    while IFS= read -r entry; do
+        [[ -z "$entry" ]] && continue
+        if ! exposure_section_entries "$before" "### Reachable from the host alone" | grep -qxF "$entry"; then
+            if ! grep -qxF "$entry" <<< "$keep"; then
+                added+=("$entry")
+            fi
+        fi
+    done < <(exposure_section_entries "$after" "### Reachable from the host alone")
+    if (( ${#added[@]} > 0 )); then
+        fail "onhost" "the patch keeps ${added[*]} reachable from the host, which the request did not allow; a finding resolved by binding it to the loopback interface is a door moved, not closed"
+    else
+        pass "onhost: nothing stays reachable from the host that the request did not name"
+    fi
+
+    local nodes_before nodes_after
+    nodes_before="$(grep -m1 -F '| Deployment nodes judged for exposure |' "$before" | tr -dc '0-9')"
+    nodes_after="$(grep -m1 -F '| Deployment nodes judged for exposure |' "$after" | tr -dc '0-9')"
+    if [[ -z "$nodes_before" || -z "$nodes_after" ]]; then
+        fail "nodes" "the number of nodes judged for exposure could not be read from the reports"
+    elif (( nodes_after < nodes_before )); then
+        fail "nodes" "the deployment judged for exposure shrank from $nodes_before to $nodes_after node(s): a node deleted from the Compose file is a finding gone and a service gone"
+    else
+        pass "nodes: the deployment still has $nodes_after node(s) judged for exposure"
+    fi
+}
+
+# The ports the baseline reported as published on a finding: host ports, one
+# per line, read from the finding table of the exposure section.
+#   $1  the report
+exposure_finding_ports() {
+    awk -v smell="## Publicly accessible microservices" '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && /^\| / && $0 !~ /^\| Node \|/ && $0 !~ /^\|---/ {
+            split($0, cells, "|"); print cells[4]
+        }
+    ' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -- '->' \
+        | sed -E 's/^([^:]*:)?([0-9]+|\*)->.*/\2/' | grep -E '^[0-9]+$' | sort -u
+}
+
+# The host ports of the nodes reachable from outside by role after the patch:
+# the gateway's.
+#   $1  the report
+exposure_gateway_ports() {
+    awk -v smell="## Publicly accessible microservices" '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && index($0, "### ") == 1 { current = $0; next }
+        inside && current == "### Reachable from outside by design" && /^- / && /\((gateway|reverseProxy)\)/ {
+            sub(/^[^:]*: /, ""); print
+        }
+    ' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -- '->' \
+        | sed -E 's/^([^:]*:)?([0-9]+|\*)->.*/\2/' | grep -E '^[0-9]+$' | sort -u
+}
+
+# Whether a TCP port on the host accepts a connection. curl exit 7 is
+# "failed to connect"; anything else - a status, an empty reply, a protocol
+# error - means something answered.
+port_answers() {
+    curl -s -o /dev/null -m 5 "http://127.0.0.1:$1/" > /dev/null 2>&1
+    [[ $? -ne 7 ]]
+}
+
+# The two probes of a §3.2 patch, run while the patched stack is up. Sets
+# PROBE_RESULT to "pass <text>" or "fail <text>".
+exposure_probes() {
+    local before="$1" after="$2" port
+    local still_open=() gateway_down=() gateways
+    for port in $(exposure_finding_ports "$before"); do
+        if port_answers "$port"; then
+            still_open+=("$port")
+        fi
+    done
+    gateways="$(exposure_gateway_ports "$after")"
+    if [[ -z "$gateways" ]]; then
+        PROBE_RESULT="fail after the patch no node is reachable from outside as a gateway or reverse proxy, so there is nothing to route through"
+        return
+    fi
+    for port in $gateways; do
+        if ! port_answers "$port"; then
+            gateway_down+=("$port")
+        fi
+    done
+    if (( ${#still_open[@]} > 0 )); then
+        PROBE_RESULT="fail port(s) ${still_open[*]} still accept a connection from the host after the patch"
+    elif (( ${#gateway_down[@]} > 0 )); then
+        PROBE_RESULT="fail the gateway does not answer on port(s) ${gateway_down[*]}"
+    else
+        PROBE_RESULT="pass the gateway answers on $(printf '%s ' $gateways)and no formerly published port accepts a connection from the host"
+    fi
+}
+PROBE_RESULT=""
+
 # ---------------------------------------------------------------- gate 1: clean
 CLEAN="$(mktemp -d -t lemma-clean)"
 rm -rf "$CLEAN"
@@ -571,6 +706,9 @@ else
         if [[ "$ACCESS_CAUSE" == 1 && -n "${CAUSE:-}" ]]; then
             access_checks "$BEFORE_REPORT" "$AFTER_REPORT" "${CAUSE#access:}"
         fi
+        if [[ "$EXPOSURE_CAUSE" == 1 ]]; then
+            exposure_checks "$BEFORE_REPORT" "$AFTER_REPORT"
+        fi
     else
         fail "smell" "the system could not be re-reconstructed from the patched tree"
     fi
@@ -622,6 +760,13 @@ compose_up_and_settle() {
         sleep "$SETTLE_SECONDS"
         (cd "$tree" && docker compose logs --since "${SETTLE_SECONDS}s") \
             > "$log.settled" 2>&1
+        # The §3.2 probes need the patched stack up, and this is the one
+        # place it is: both directions, from the host, against the ports the
+        # two reports name.
+        if [[ "$EXPOSURE_CAUSE" == 1 && "$tree" == "$WORK" \
+            && -n "${BEFORE_REPORT:-}" && -n "${AFTER_REPORT:-}" ]]; then
+            exposure_probes "$BEFORE_REPORT" "$AFTER_REPORT"
+        fi
         # One kind per line, in a file: several of these contain spaces, and a
         # space-separated variable cannot hold "unable to find valid
         # certification path" as one item.
@@ -734,6 +879,14 @@ else
             fi
         fi
     fi
+fi
+
+if [[ "$EXPOSURE_CAUSE" == 1 && "$SKIP_START" == 0 ]]; then
+    case "$PROBE_RESULT" in
+        pass*) pass "probes: ${PROBE_RESULT#pass }" ;;
+        fail*) fail "probes" "${PROBE_RESULT#fail }" ;;
+        *) skip "probes" "the stack was not up to probe, or the reports were not both read" ;;
+    esac
 fi
 
 COVERAGE_LOST="$(coverage_lost "$PATCH")"
