@@ -151,8 +151,15 @@ technology javaWithSpring {
         aspect Port<singleval> for microservices {
             int portNumber<mandatory>;
         }
+        // Method security on one operation. One aspect for the three
+        // annotations Spring honours - @PreAuthorize, @Secured, @RolesAllowed
+        // - with mechanism naming which stated it; value is the expression or
+        // the roles as written. Half of what decides Insufficient access
+        // control: the other half is the filter chain below, and an annotation
+        // only takes effect where SecurityFilterChain says methodSecurity.
         aspect PreAuthorize<singleval> for operations {
             string value<mandatory>;
+            string mechanism;
         }
         aspect PutMapping<singleval> for operations;
 
@@ -208,6 +215,39 @@ technology javaWithSpring {
             string ^protocol;
             boolean tlsEnabled;
             string clientAuth;
+        }
+
+        // One path rule of the service's Spring Security filter chain, as the
+        // reconstruction read it: what the matcher names, what the terminal
+        // call grants, and whether the pattern came from a named constant of
+        // the configuration (declaredOpen). The input of Insufficient access
+        // control, judged per operation on the LEMMA side by matching the
+        // operation's endpoint against the patterns in their order - the
+        // reconstruction reports the pattern as written and decides nothing.
+        //
+        // Not <singleval>: one rule per pattern, and a whitelist of twelve
+        // paths is twelve rules. access is one of permitAll, authenticated,
+        // denyAll, hasRole, hasAuthority or unresolved; the last says the
+        // reader found a rule it could not read, which is not open and not
+        // guarded.
+        aspect AccessRule for microservices {
+            string pattern;
+            string access;
+            string role;
+            string method;
+            boolean declaredOpen;
+        }
+
+        // The filter chain itself, one per security configuration class.
+        // authorization = none says the chain declares no rule at all, which
+        // in Spring Security 6 means every request is permitted - a fact of
+        // its own, and not the same as a service whose configuration was
+        // never read, which carries no aspect. methodSecurity says whether
+        // a PreAuthorize on an operation takes effect at all.
+        aspect SecurityFilterChain for microservices {
+            string authorization;
+            boolean csrfDisabled;
+            boolean methodSecurity;
         }
 
         // One outgoing call of a service, and the transport it uses.
