@@ -9,9 +9,9 @@ shell.
 
 Measured end to end on Lakeside Mutual: §3.7 **9 findings → 0**, with the
 system still running; §3.6 **12 credentials in the repository → 0** over
-three generated proposals, each passing all five gates. §3.1 is detected
-(**18 operations anyone may invoke**, on two services) and its proposal path
-is built; no generated proposal has been run for it yet.
+three generated proposals, each passing all five gates; §3.1 **18 operations
+anyone may invoke → 0** over two generated proposals, each REPAIR COMPLETE on
+six gates (MRF `validation/2026-12-16-access-control/`).
 
 ## What this does, and what it does not
 

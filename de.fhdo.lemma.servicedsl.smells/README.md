@@ -231,6 +231,12 @@ the list is for. The annotation path alone would have reported twenty-nine
 operations of a system that authorizes through its chains; the chain facts are
 what make the two services the finding and the other two clean.
 
+Resolved end to end on 2026-12-16: two generated proposals, one per cause,
+18 → 6 → 0, both REPAIR COMPLETE on six gates - each closing the chain with
+the API key the system already uses, and each adding a §3.6 finding by doing
+so, which the same report shows. MRF `validation/2026-12-16-access-control/`
+holds the protocol and every artefact.
+
 ## Where its view ends
 
 Counting services with no communication fact catches a service the
