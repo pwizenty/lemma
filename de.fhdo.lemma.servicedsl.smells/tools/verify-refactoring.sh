@@ -591,17 +591,24 @@ exposure_probes() {
         PROBE_RESULT="fail after the patch no node is reachable from outside as a gateway or reverse proxy, so there is nothing to route through"
         return
     fi
+    # At least one entry point has to answer, not every one: the report
+    # cannot tell two Compose files apart, and Lakeside Mutual's
+    # demonstration proxy is listed by role although the deployment under
+    # test never starts it. Which ones answered is recorded.
+    local gateway_up=()
     for port in $gateways; do
-        if ! port_answers "$port"; then
+        if port_answers "$port"; then
+            gateway_up+=("$port")
+        else
             gateway_down+=("$port")
         fi
     done
     if (( ${#still_open[@]} > 0 )); then
         PROBE_RESULT="fail port(s) ${still_open[*]} still accept a connection from the host after the patch"
-    elif (( ${#gateway_down[@]} > 0 )); then
-        PROBE_RESULT="fail the gateway does not answer on port(s) ${gateway_down[*]}"
+    elif (( ${#gateway_up[@]} == 0 )); then
+        PROBE_RESULT="fail no entry point answers from the host (tried port(s) ${gateway_down[*]})"
     else
-        PROBE_RESULT="pass the gateway answers on $(printf '%s ' $gateways)and no formerly published port accepts a connection from the host"
+        PROBE_RESULT="pass the entry point answers on port(s) ${gateway_up[*]}${gateway_down[*]:+ (not up: ${gateway_down[*]})}, and no formerly published port accepts a connection from the host"
     fi
 }
 PROBE_RESULT=""
