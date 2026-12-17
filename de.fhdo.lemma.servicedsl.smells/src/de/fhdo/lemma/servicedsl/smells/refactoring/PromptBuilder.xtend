@@ -515,8 +515,12 @@ class PromptBuilder {
         - the deployment has as many nodes as before
         - every affected service still compiles
         - the test suite still passes on a clean checkout of your patch
-        - the system starts, the gateway answers from the host, and a direct
-          request from the host to a port that was published before is refused
+        - the system starts, the gateway answers from the host, every route
+          REFACTORING-NOTES.md declares as http://localhost:<port>/<prefix>/
+          reaches its backend when probed from the host - the service's own
+          answer, not the gateway's error and not the servlet container's -
+          and a direct request from the host to a port that was published
+          before is refused
 
         The literature's refactoring for this smell is: «ExposureVerdict.REFACTORING».
         '''.toString

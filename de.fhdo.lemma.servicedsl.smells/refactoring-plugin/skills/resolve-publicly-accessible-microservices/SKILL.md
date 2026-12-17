@@ -73,6 +73,11 @@ else goes behind the gateway.
 7. **Build and start.** `docker compose up --build`: the gateway answers
    from the host, a formerly published backend port refuses a connection
    from the host, and the frontends still load their data.
+8. **Probe every route and read the body.** For each route you declare in
+   `REFACTORING-NOTES.md`, `curl -i` it from the host: the answer has to be
+   the service's - JSON, or its `401`/`403` - not Tomcat's HTML *HTTP
+   Status 400* page and not nginx's `502`. The verify step repeats exactly
+   this for every `http://localhost:<port>/<prefix>/` URL in your notes.
 
 ## Recipes
 
@@ -105,8 +110,8 @@ have worked - however correct it is.
 - the test suite of every affected service passes on a **clean checkout of
   the patch**
 - the system starts under `docker compose`, the gateway answers from the
-  host, and a direct connection from the host to a port that was published
-  before is refused
+  host, every route the notes declare reaches its backend, and a direct
+  connection from the host to a port that was published before is refused
 
 ## Pitfalls
 

@@ -38,11 +38,17 @@
 #   nodes      the deployment judged for exposure has as many nodes after
 #              the patch as before: a finding resolved by deleting the
 #              service from the Compose file is a node lost, not a port closed
-#   probes     inside the start gate, from the host: the gateway answers,
+#   probes     inside the start gate, from the host: an entry point answers,
+#              every route REFACTORING-NOTES.md declares reaches its backend
+#              rather than ending at the gateway or at the servlet container,
 #              and a port the baseline reported as published no longer
-#              accepts a connection. The second is the negative direction,
-#              and it is the one that proves the patch did what the model
-#              says
+#              accepts a connection. The last is the negative direction, and
+#              it is the one that proves the patch did what the model says;
+#              the second was added after the first proposal of this work
+#              passed every gate with every API route answering 400 - an
+#              nginx location that sets one header discards the Host header
+#              set above it, and "the gateway answers" was true of the error
+#              page too
 #
 # A fifth gate runs for a credential cause only (§3.6, Hardcoded secrets):
 #
@@ -603,12 +609,38 @@ exposure_probes() {
             gateway_down+=("$port")
         fi
     done
+    # Every route the notes declare has to reach a backend. An answer from
+    # the gateway alone - its own 404, a 502 for an upstream it cannot
+    # reach - or the servlet container's own error page - Tomcat's HTML
+    # "HTTP Status 400" for a Host header it rejects - is not a backend
+    # answering. A 401, 403 or 405 is: the request got through and the
+    # service judged it. A 404 counts when its body is the service's own,
+    # not the gateway's or the container's.
+    local routes reached=() broken=() url body code
+    routes="$(grep -ohE 'http://localhost:[0-9]+/[A-Za-z0-9._-]+/' "$WORK/REFACTORING-NOTES.md" 2>/dev/null | sort -u)"
+    for url in $routes; do
+        body="$(mktemp -t lemma-route)"
+        code="$(curl -s -m 8 -o "$body" -w '%{http_code}' "$url" 2>/dev/null || echo 000)"
+        case "$code" in
+            2*|3*|401|403|405) reached+=("$url=$code") ;;
+            404) if grep -qiE '<title>HTTP Status|<center>nginx' "$body"; then
+                     broken+=("$url=$code")
+                 else
+                     reached+=("$url=$code")
+                 fi ;;
+            *) broken+=("$url=$code") ;;
+        esac
+        rm -f "$body"
+    done
+
     if (( ${#still_open[@]} > 0 )); then
         PROBE_RESULT="fail port(s) ${still_open[*]} still accept a connection from the host after the patch"
     elif (( ${#gateway_up[@]} == 0 )); then
         PROBE_RESULT="fail no entry point answers from the host (tried port(s) ${gateway_down[*]})"
+    elif (( ${#broken[@]} > 0 )); then
+        PROBE_RESULT="fail route(s) declared in REFACTORING-NOTES.md do not reach a backend: ${broken[*]}"
     else
-        PROBE_RESULT="pass the entry point answers on port(s) ${gateway_up[*]}${gateway_down[*]:+ (not up: ${gateway_down[*]})}, and no formerly published port accepts a connection from the host"
+        PROBE_RESULT="pass the entry point answers on port(s) ${gateway_up[*]}${gateway_down[*]:+ (not up: ${gateway_down[*]})}, ${#reached[@]} declared route(s) reach a backend${routes:+ (${reached[*]})}, and no formerly published port accepts a connection from the host"
     fi
 }
 PROBE_RESULT=""

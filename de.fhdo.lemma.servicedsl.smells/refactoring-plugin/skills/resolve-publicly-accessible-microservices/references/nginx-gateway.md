@@ -74,6 +74,21 @@ without knowing.
 
 ## Pitfalls
 
+- **A `proxy_set_header` inside a `location` discards every
+  `proxy_set_header` of the `server` above it.** nginx does not merge
+  them. A location that sets only `X-Forwarded-Prefix` then sends
+  `Host: customer_core` - the upstream's name, underscore included - and
+  Tomcat answers `400 Bad Request` to every request on that route while the
+  gateway itself looks healthy. Measured on the first proposal of this
+  work: every API route broken, every gate green. Either repeat the whole
+  header set in each location, or set none in the locations and use
+  `proxy_pass http://customer_core/;` with an upstream name that is a valid
+  host name (hyphens, no underscores) so the default `Host` is accepted.
+- **Test every route from the host and read the body.** `curl -i
+  http://localhost:8000/customer-core/customers` has to come back from the
+  service - JSON, a `401`, a `403` - not as Tomcat's HTML *HTTP Status 400*
+  page or nginx's `502`. The verify step probes every route your notes
+  declare; a route that answers 400 fails it.
 - `proxy_pass` to `localhost` points at the gateway container itself.
   Always the service name.
 - One `location` with a regex that forwards every port is the smell with
