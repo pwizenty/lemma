@@ -1,6 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.AccessResult
+import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.ExposureResult
@@ -103,6 +104,39 @@ class RefactoringRequests {
                     group.value.exists[(anInterface + "." + operation) == name]
                 ])
             }
+            for (other : grouped.entrySet) {
+                if (other.key != group.key) {
+                    request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)
+                }
+            }
+            requests.add(request)
+        }
+        return requests
+    }
+
+    /**
+     * One request per authentication cause - one per service that accepts
+     * requests without establishing who sent them - in the order the causes
+     * were first met.
+     *
+     * The cause is the service's request authentication, so a request holds
+     * that one finding, says which half is missing, names §3.7's cause for
+     * the same service as the transport half, and names the other services
+     * as out of scope. There is no user decision: the paths that stay open
+     * are §3.1's declared exceptions, which the facts already state.
+     */
+    static def List<RefactoringRequest> ofAuthentication(AuthenticationResult result,
+        String sourceRoot, String skill) {
+        val requests = <RefactoringRequest>newLinkedList
+        val grouped = result.byRootCause
+
+        for (group : grouped.entrySet) {
+            val request = new RefactoringRequest
+            request.rootCauseId = group.key
+            request.rootCauseLabel = group.value.head?.rootCauseLabel ?: group.key
+            request.authentication.addAll(group.value)
+            request.sourceRoot = sourceRoot
+            request.skill = skill
             for (other : grouped.entrySet) {
                 if (other.key != group.key) {
                     request.otherCauses.add(other.value.head?.rootCauseLabel ?: other.key)

@@ -1,6 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
@@ -84,7 +85,76 @@ class PromptBuilder {
         if (request !== null && request.forExposure) {
             return exposureConstraints
         }
+        if (request !== null && request.forAuthentication) {
+            return authenticationConstraints
+        }
         return constraints
+    }
+
+    /**
+     * The invariant constraints of a §3.8 proposal.
+     *
+     * Two of them come straight from the measured runs of the other smells.
+     * §3.1's proposals resolved the chain with the system's own API key and
+     * wrote the key as a literal into application.properties, which the §3.6
+     * detector then reported: the credential a check needs must come from
+     * the environment, and the verifying toolchain runs the §3.6 rule on the
+     * result. And a check that accepts an empty or absent header clears the
+     * finding at the model level and authenticates nobody, which is why the
+     * verify step sends a request without a credential and expects a 401.
+     */
+    static def String authenticationConstraints() {
+        return '''
+        You are resolving a security smell in a microservice system, inside a
+        throwaway git worktree. Hard constraints, which override anything else:
+
+        - Resolve the half the request names as missing, and only that half.
+          The request half is a check on every request the service accepts,
+          registered in the service's own SecurityFilterChain; the transport
+          half is mutual TLS, which is §3.7's refactoring and §3.7's skill -
+          invoke that skill for it, never re-implement it.
+        - Never introduce the credential as a literal. The accepted keys, the
+          signing key or the issuer come from the environment through a
+          placeholder with no default; a caller's key likewise. The verifying
+          toolchain runs the hardcoded-secrets rule on the result and fails
+          the patch when its count rises.
+        - Never weaken a check to clear the finding: no filter that accepts an
+          empty header, no permitAll beyond the paths the service's own
+          whitelist constant already declares open, no disabled credential
+          check on the Customer Core or anywhere else.
+        - Every caller the models reconstruct as calling the service must
+          send what the service now demands, from a property, never a literal.
+          A callee that demands a key one of its callers does not send is a
+          broken system, and the verifying toolchain reports the mismatch.
+        - Keep the check readable: a filter class registered with addFilter,
+          addFilterBefore or addFilterAfter in the SecurityFilterChain bean,
+          constructed inline or held in a local or a bean method of the same
+          class, its header and accepted-set properties read with @Value in
+          the filter or the configuration class. A filter built by a helper
+          elsewhere reconstructs as unresolved, and the verifying toolchain
+          fails the patch for it.
+        - Never introduce an authorization server, an issuer or a user store
+          the system does not have. Where the system has no issuer, the
+          request half the skill can deliver is a credential check with the
+          mechanism the system already uses; the OpenID Connect recipe is for
+          systems that have one.
+        - Never edit a .services, .data or .operation file. They are
+          reconstructed output, not input.
+        - Never disable a test or weaken an assertion. Giving a test the
+          credential the service now demands is allowed and expected.
+        - The test suite must still pass on a CLEAN CHECKOUT of your patch,
+          with no .env and no generated key material.
+        - Stay inside this worktree.
+
+        Work autonomously. Do not ask questions; make the reasonable choice and
+        record it in REFACTORING-NOTES.md at the repository root, listing what
+        you changed, which mechanism the service now checks and from which
+        properties, which callers now send it, and - under a heading
+        `## Probes` - one line per URL of the service that must now answer
+        401 or 403 to a request without a credential, as
+        `- http://localhost:<port>/<path>`. The verify step sends exactly
+        those requests.
+        '''.toString
     }
 
     /**
@@ -246,6 +316,9 @@ class PromptBuilder {
         }
         if (request.forExposure) {
             return exposureRequest(request)
+        }
+        if (request.forAuthentication) {
+            return authenticationRequest(request)
         }
         val first = request.findings.head
         return '''
@@ -441,6 +514,91 @@ class PromptBuilder {
           answers as before
 
         The literature's refactoring for this smell is: «AccessVerdict.REFACTORING».
+        '''.toString
+    }
+
+    /**
+     * A §3.8 request: one service, which half is missing, the facts, and
+     * §3.7's cause for the same service as the transport half.
+     */
+    private static def String authenticationRequest(RefactoringRequest request) {
+        val finding = request.authentication.head
+        val service = finding?.service ?: "the service"
+        val half = finding?.missingHalf ?: "both"
+        return '''
+        Use the skill «request.skill».
+
+        ## Finding
+
+        Security smell: «AuthenticationVerdict.SMELL» («AuthenticationVerdict.REFERENCE»).
+
+        **«service»** accepts requests without establishing who sent them.
+        Cause: **«request.rootCauseLabel»**. The paper prescribes two
+        refactorings and requires both - mutual TLS on the transport and a
+        check on the request - and this service is missing
+        «IF half == "both"»**both halves**«ELSEIF half == "request" && finding.calledByServices»**the request half**: its connectors already demand a client certificate«ELSEIF half == "request"»**the request half**: no reconstructed microservice calls it, so its clients are the system's users - browsers, a command line - and the transport half is their TLS, which is not this request's business«ELSE»**the transport half**: the request is already checked«ENDIF».
+        «IF half != "request"»
+
+        The transport half is §3.7's cause `«finding?.transportCauseId»` and
+        §3.7's refactoring: invoke the skill
+        lemma-smell-refactoring:resolve-non-secured-communication for it rather
+        than re-implementing mutual TLS here.
+        «ENDIF»
+
+        ## The facts, as the reconstructed LEMMA service model states them
+
+        Judged: «finding?.reason»
+        «FOR item : finding?.evidence ?: emptyList»
+            «item»
+        «ENDFOR»
+
+        The models carry no file paths by design. Locate the service's security
+        configuration class, the properties it reads, and every service that
+        calls this one yourself.
+
+        ## What stays open
+
+        The paths the service's own whitelist constant declares open - §3.1's
+        declared exceptions - stay open. Nothing else may be exempted from
+        the check.
+
+        ## Scope
+
+        This cause only: «request.rootCauseLabel»«IF half != "request"», and the
+        transport half through §3.7's skill«ENDIF».
+        «IF !request.otherCauses.empty»
+
+        Do NOT touch the following, which are separate causes handled by their
+        own proposals:
+        «FOR other : request.otherCauses»
+        - «other»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Done when
+
+        «IF half != "transport"»
+        - the service reconstructs with a RequestAuthentication whose
+          mechanism is apiKey, bearerToken, basic or oidc - not none, not
+          unresolved - with scope = "allRequests"
+        - every service the models reconstruct as calling this one carries a
+          CallCredential of that kind, from a property
+        - the hardcoded-secrets rule reports no more credentials in the
+          repository than before: the accepted keys and the callers' keys
+          come from the environment
+        «ENDIF»
+        «IF half != "request"»
+        - every ServerEndpoint of the service reconstructs with
+          tlsEnabled = true and clientAuth = "need", and every caller's
+          ServiceCall to it on https
+        «ENDIF»
+        - the service and every affected caller still compile
+        - the test suite still passes on a clean checkout of your patch
+        - the system starts, and a request to the service without a
+          credential answers 401 or 403; REFACTORING-NOTES.md declares the
+          URLs under `## Probes`
+
+        The literature's refactoring for this smell is: «AuthenticationVerdict.REFACTORING».
         '''.toString
     }
 

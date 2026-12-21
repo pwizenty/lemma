@@ -71,6 +71,11 @@ class ProposalRecord {
         smell         «de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict.SMELL»
         keepOnHost    «IF request.keepOnHost.empty»none«ELSE»«request.keepOnHost.join(", ")»«ENDIF» (chosen by the user)
         «ENDIF»
+        «IF request.forAuthentication»
+        smell         «de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict.SMELL»
+        missingHalf   «request.authentication.head.missingHalf ?: "<unrecorded>"» (judged from the facts)
+        transport     «request.authentication.head.transportCauseId ?: "<unrecorded>"» (§3.7's cause for the same service)
+        «ENDIF»
         skill         «request.skill» (copied verbatim as skill.md)
         target        «request.sourceRoot»
         base          «request.base ?: "<unrecorded>"»

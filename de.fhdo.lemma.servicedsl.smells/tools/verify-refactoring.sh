@@ -351,7 +351,7 @@ echo
 # Only a real cause id counts. A record may carry prose there - the
 # ablation's says "(none given ...)" - and a gate that took the first word
 # regardless would announce a cause of "(none" and check for it.
-CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access|exposure):/ { print $2; exit }' \
+CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access|exposure|authentication):/ { print $2; exit }' \
     "$PROPOSAL/model.txt" 2>/dev/null)"
 
 # Which count the smell gate reads. The report counts §3.7 under "Findings",
@@ -362,6 +362,7 @@ COUNT_ROW='| Findings |'
 CREDENTIAL_CAUSE=0
 ACCESS_CAUSE=0
 EXPOSURE_CAUSE=0
+AUTHENTICATION_CAUSE=0
 if [[ "$CAUSE" == credential:* ]]; then
     COUNT_ROW='| Credentials kept in the repository |'
     CREDENTIAL_CAUSE=1
@@ -374,6 +375,11 @@ elif [[ "$CAUSE" == exposure:* ]]; then
     # §3.2 counts nodes, one per door of the deployment.
     COUNT_ROW='| Nodes reachable from outside |'
     EXPOSURE_CAUSE=1
+elif [[ "$CAUSE" == authentication:* ]]; then
+    # §3.8 counts services, one per door; the service the cause names is
+    # what the two authentication checks below look for.
+    COUNT_ROW='| Services accepting unauthenticated requests |'
+    AUTHENTICATION_CAUSE=1
 fi
 
 BEFORE=""
@@ -512,6 +518,90 @@ access_checks() {
         fail "readable" "after the patch the reconstruction cannot read the chain of $service: $(head -1 <<< "$unreadable")"
     else
         pass "readable: the chain of $service still reconstructs as rules"
+    fi
+}
+
+# The two §3.8 checks, over the two reports.
+#   $1  the report before the patch
+#   $2  the report after it
+#   $3  the service the cause names
+authentication_section_entries() {
+    # The entries of one "### heading" of the authentication section, as
+    # the text behind "- " up to the colon.
+    awk -v heading="$2" -v smell="## Unauthenticated traffic" '
+        $0 == smell { inside = 1; next }
+        inside && /^## / { inside = 0 }
+        inside && index($0, "### ") == 1 { current = $0; next }
+        inside && current == heading && /^- / { sub(/^- /, ""); sub(/:.*/, ""); print }
+    ' "$1"
+}
+
+credentials_row() {
+    grep -m1 -F '| Credentials kept in the repository |' "$1" | tr -dc '0-9'
+}
+
+authentication_checks() {
+    local before="$1" after="$2" service="$3"
+
+    # A callee that now demands a credential one of its reconstructed
+    # callers does not send is a broken system, not a resolved one. Only
+    # mismatches that were not in the baseline count against the patch.
+    local added=() entry
+    while IFS= read -r entry; do
+        [[ -z "$entry" ]] && continue
+        if ! authentication_section_entries "$before" "### Callers not sending what the callee demands" | grep -qxF "$entry"; then
+            added+=("$entry")
+        fi
+    done < <(authentication_section_entries "$after" "### Callers not sending what the callee demands")
+    if (( ${#added[@]} > 0 )); then
+        fail "mismatch" "after the patch a caller does not send what its callee demands: ${added[*]}"
+    else
+        pass "mismatch: every reconstructed caller sends what its callee demands"
+    fi
+
+    # The §3.1 proposals resolved their smell with the system's own API key
+    # and wrote it as a literal, which the §3.6 rule then reported. The
+    # §3.8 patch must not trade one smell for another: the credentials the
+    # repository keeps may not increase.
+    local secrets_before secrets_after
+    secrets_before="$(credentials_row "$before")"
+    secrets_after="$(credentials_row "$after")"
+    if [[ -z "$secrets_before" || -z "$secrets_after" ]]; then
+        skip "nosecret" "the credential count could not be read from both reports"
+    elif (( secrets_after > secrets_before )); then
+        fail "nosecret" "the patch raised the credentials kept in the repository from $secrets_before to $secrets_after: the key the check needs was written as a literal"
+    else
+        pass "nosecret: credentials kept in the repository did not increase ($secrets_before before, $secrets_after after)"
+    fi
+}
+
+# The probe of a §3.8 patch, run while the patched stack is up: every URL
+# the proposal's notes declare under "## Probes" is requested without a
+# credential and has to be refused with 401 or 403. Sets PROBE_RESULT.
+authentication_probes() {
+    local urls url code refused=() accepted=() unreachable=()
+    urls="$(awk '
+        /^## / { inside = ($0 == "## Probes") ; next }
+        inside && /^- / { print }
+    ' "$WORK/REFACTORING-NOTES.md" 2>/dev/null | grep -oE 'https?://localhost:[0-9]+/[^ `)]*' | sort -u)"
+    if [[ -z "$urls" ]]; then
+        PROBE_RESULT="fail REFACTORING-NOTES.md declares no URL under '## Probes', so nothing proves the check refuses a request without a credential"
+        return
+    fi
+    for url in $urls; do
+        code="$(curl -s -k -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo 000)"
+        case "$code" in
+            401|403) refused+=("$url=$code") ;;
+            000) unreachable+=("$url") ;;
+            *) accepted+=("$url=$code") ;;
+        esac
+    done
+    if (( ${#accepted[@]} > 0 )); then
+        PROBE_RESULT="fail a request without a credential is not refused: ${accepted[*]}"
+    elif (( ${#unreachable[@]} > 0 )); then
+        PROBE_RESULT="fail declared URL(s) do not answer at all: ${unreachable[*]}"
+    else
+        PROBE_RESULT="pass every declared URL refuses a request without a credential (${refused[*]})"
     fi
 }
 
@@ -765,6 +855,9 @@ else
         if [[ "$EXPOSURE_CAUSE" == 1 ]]; then
             exposure_checks "$BEFORE_REPORT" "$AFTER_REPORT"
         fi
+        if [[ "$AUTHENTICATION_CAUSE" == 1 && -n "${CAUSE:-}" ]]; then
+            authentication_checks "$BEFORE_REPORT" "$AFTER_REPORT" "${CAUSE#authentication:}"
+        fi
     else
         fail "smell" "the system could not be re-reconstructed from the patched tree"
     fi
@@ -822,6 +915,10 @@ compose_up_and_settle() {
         if [[ "$EXPOSURE_CAUSE" == 1 && "$tree" == "$WORK" \
             && -n "${BEFORE_REPORT:-}" && -n "${AFTER_REPORT:-}" ]]; then
             exposure_probes "$BEFORE_REPORT" "$AFTER_REPORT"
+        fi
+        # The §3.8 probe needs the same: the patched stack up, from the host.
+        if [[ "$AUTHENTICATION_CAUSE" == 1 && "$tree" == "$WORK" ]]; then
+            authentication_probes
         fi
         # One kind per line, in a file: several of these contain spaces, and a
         # space-separated variable cannot hold "unable to find valid
@@ -937,7 +1034,7 @@ else
     fi
 fi
 
-if [[ "$EXPOSURE_CAUSE" == 1 && "$SKIP_START" == 0 ]]; then
+if [[ ( "$EXPOSURE_CAUSE" == 1 || "$AUTHENTICATION_CAUSE" == 1 ) && "$SKIP_START" == 0 ]]; then
     case "$PROBE_RESULT" in
         pass*) pass "probes: ${PROBE_RESULT#pass }" ;;
         fail*) fail "probes" "${PROBE_RESULT#fail }" ;;

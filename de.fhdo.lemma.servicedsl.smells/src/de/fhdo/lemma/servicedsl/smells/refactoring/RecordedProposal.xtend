@@ -2,6 +2,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -114,6 +115,13 @@ class RecordedProposal {
     }
 
     /**
+     * Whether the record is a §3.8 proposal, by the smell line.
+     */
+    def boolean isForAuthentication() {
+        return smell == AuthenticationVerdict.SMELL
+    }
+
+    /**
      * The message of the commit that applies this proposal.
      *
      * Names the smell the record names, not a fixed one: the template once
@@ -122,7 +130,8 @@ class RecordedProposal {
      * list of causes.
      */
     def String commitMessage() {
-        val section = if (forCredentials) "§3.6" else if (forAccess) "§3.1" else "§3.7"
+        val section = if (forCredentials) "§3.6" else if (forAccess) "§3.1"
+            else if (forAuthentication) "§3.8" else "§3.7"
         return '''«subject»
 
 Resolves security smell «section», «smell» (Ponce et al. 2022).
@@ -144,6 +153,9 @@ resolved.'''.toString
         }
         if (forAccess) {
             return '''Enforce «label»'''.toString
+        }
+        if (forAuthentication) {
+            return '''Authenticate «label.replaceFirst("^the request authentication of ", "every request to ")»'''.toString
         }
         return '''Secure «label»'''.toString
     }

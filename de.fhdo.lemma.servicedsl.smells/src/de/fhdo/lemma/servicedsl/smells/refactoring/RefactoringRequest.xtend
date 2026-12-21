@@ -1,6 +1,7 @@
 package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.AccessFinding
+import de.fhdo.lemma.servicedsl.smells.AuthenticationFinding
 import de.fhdo.lemma.servicedsl.smells.CredentialFinding
 import de.fhdo.lemma.servicedsl.smells.ExposureFinding
 import de.fhdo.lemma.servicedsl.smells.Finding
@@ -91,6 +92,14 @@ class RefactoringRequest {
     val List<String> keepOnHost = newLinkedList
 
     /**
+     * The §3.8 findings of this request: the services whose request
+     * authentication is the cause, one per request. Empty for every other
+     * smell.
+     */
+    @Accessors
+    val List<AuthenticationFinding> authentication = newLinkedList
+
+    /**
      * The checked-out system the patch is for. The proposer works in a
      * throwaway worktree of it and never writes here.
      */
@@ -137,7 +146,8 @@ class RefactoringRequest {
     String base
 
     def boolean isValid() {
-        return (!findings.empty || !credentials.empty || !access.empty || !exposure.empty)
+        return (!findings.empty || !credentials.empty || !access.empty || !exposure.empty
+            || !authentication.empty)
             && !rootCauseId.nullOrEmpty && !sourceRoot.nullOrEmpty
     }
 
@@ -163,10 +173,15 @@ class RefactoringRequest {
         return !exposure.empty
     }
 
+    def boolean isForAuthentication() {
+        return !authentication.empty
+    }
+
     /**
      * How many findings it carries, whichever kind.
      */
     def int findingCount() {
         return findings.size + credentials.size + access.size + exposure.size
+            + authentication.size
     }
 }
