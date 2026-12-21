@@ -2,12 +2,13 @@
 
 **How to run it: [`docs/smell-resolution-guide.md`](../docs/smell-resolution-guide.md)** — the Eclipse route, the shell route, verification, and what to do when it goes wrong.
 
-Detects four smells of Ponce et al. (2022) in LEMMA models:
+Detects five smells of Ponce et al. (2022) in LEMMA models:
 **Non-Secured Service-to-Service Communications** (§3.7), from the channel
 facts, **Hardcoded secrets** (§3.6), from the credential facts,
-**Insufficient access control** (§3.1), from the filter-chain facts, and
+**Insufficient access control** (§3.1), from the filter-chain facts,
 **Publicly accessible microservices** (§3.2), from the exposure facts of
-the deployment. One run, one report, because all four read the same models. Select one or more `.services`
+the deployment, and **Unauthenticated traffic** (§3.8), from the
+request-authentication facts beside the channel facts. One run, one report, because all five read the same models. Select one or more `.services`
 files, **Detect security smells** from the context menu, and a Markdown report
 lands beside the first of them and opens.
 
@@ -179,6 +180,44 @@ A container the generator leaves out of the model - a frontend, which
 deploys no reconstructed microservice - is not judged; its published port
 is the remainder MRF's `exposure.md` states.
 
+## What the authentication rule decides
+
+§3.8 is a microservice that accepts a request without establishing who sent
+it. The paper prescribes two refactorings and requires both - *Use Mutual
+TLS* for the traffic between microservices, *Use OpenID Connect* for the
+user context a request carries - so the smell has two halves. The facts
+sit on the service in the **service model**: `RequestAuthentication`, one
+per check the security chain registers or per mechanism it enables, with
+`mechanism = none` for a chain that registers nothing; the `clientAuth` of
+its `ServerEndpoint` connectors, §3.7's fact; and whether another
+reconstructed microservice calls it, from the others' `ServiceCall` facts.
+The editor warns on the same services through `UnauthenticatedTrafficValidator`,
+and both decide with `AuthenticationVerdict`.
+
+| Called by another service | Transport authenticates the caller | Request is checked | Outcome |
+|---|---|---|---|
+| yes | every connector `clientAuth = need` | a mechanism | judged authenticated |
+| yes | every connector `clientAuth = need` | `none` | a **finding**: mutual TLS without a request check, its own row |
+| yes | not every connector | a mechanism | a **finding**: a request check over an unauthenticated transport, which §3.7 reports too |
+| yes | not every connector | `none` | a **finding**: nothing establishes who is asking |
+| no | anything | a mechanism | judged authenticated: the transport half is the clients' TLS, which the models do not carry |
+| no | anything | `none` | a **finding**: called by no service and checking nothing |
+| any | anything | a mechanism `unresolved` | **not decidable** |
+| yes | no connector fact | anything | **not decidable** |
+| | | no `RequestAuthentication` | **not looked at**, counted apart |
+
+The first column is where the rule departs from the plan, which required
+both halves of every service: a service no other service calls is reached
+by browsers and command lines, which hold no client certificate, so for it
+the request half is the whole smell. One cause per service,
+`authentication:<Service>`, and deliberately not §3.7's `endpoint:<Service>`
+although the two share the door: a §3.7 patch secures the transport, a
+§3.8 patch adds the check, and the verify step classifies a record by the
+id's prefix; the request names the §3.7 cause as the transport half. Beside
+the findings the rule lists **mismatches** - a callee demanding a mechanism
+a reconstructed caller does not send - apart, because that is a broken
+system or a reading gap and not this smell.
+
 ## What it found in Lakeside Mutual
 
 ```
@@ -271,6 +310,25 @@ the API key the system already uses, and each adding a §3.6 finding by doing
 so, which the same report shows. MRF `validation/2026-12-16-access-control/`
 holds the protocol and every artefact.
 
+§3.8, from the same models at `622632f`:
+
+```text
+ 3 services accepting unauthenticated requests
+     CustomerCore         called by three services, checks an API key, every connector plaintext: the transport half, §3.7's cause
+     CustomerManagement   called by no service, checks nothing: the request half
+     PolicyManagement     called by no service, checks nothing: the request half
+ 1 judged authenticated  CustomerSelfService, a user token on a service no service calls
+ 0 not decidable
+ 1 with no authentication fact  RiskManagement, Node
+ 0 callers not sending what the callee demands  the three callers of the Core all send its key
+```
+
+The two backends whose chains §3.1 reports as authorizing nothing are the
+two that check nothing on the request; `POST /policies`, measured live as
+`200` without a credential, is on one of them. The Customer Core's finding
+is the transport half of a door §3.7 already names, and the two reports say
+so side by side.
+
 ## Where its view ends
 
 Counting services with no communication fact catches a service the
@@ -318,9 +376,10 @@ Every decision is defended by a mutation that turns it red:
 
 ## Structure
 
-`NonSecuredCommunicationDetector`, `HardcodedSecretsDetector` and
-`InsufficientAccessControlDetector` are each a function of a graph and nothing
-else: no file system, no workspace, no Eclipse. They share nothing but the
+`NonSecuredCommunicationDetector`, `HardcodedSecretsDetector`,
+`InsufficientAccessControlDetector` and `UnauthenticatedTrafficDetector` are
+each a function of a graph and nothing else: no file system, no workspace,
+no Eclipse. They share nothing but the
 report and `RootCause`, because the three smells have nothing in common - one
 is about who talks to whom, one about what the repository holds, one about
 who may walk through a service's door, so a service that calls nobody can have
