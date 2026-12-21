@@ -1,11 +1,12 @@
 # Resolving security smells
 
 How to detect four security smells of Ponce et al. (2022) in LEMMA models -
-**§3.7, Non-Secured Service-to-Service Communications** and **§3.1,
-Insufficient access control** in the service models, **§3.6, Hardcoded
-Secrets** and **§3.2, Publicly accessible microservices** in the operation
-model - propose a refactoring for a finding, and decide whether the
-refactoring worked — from the Eclipse editor or from a shell.
+**§3.7, Non-Secured Service-to-Service Communications**, **§3.1,
+Insufficient access control** and **§3.8, Unauthenticated traffic** in the
+service models, **§3.6, Hardcoded Secrets** and **§3.2, Publicly accessible
+microservices** in the operation model - propose a refactoring for a
+finding, and decide whether the refactoring worked — from the Eclipse editor
+or from a shell.
 
 Measured end to end on Lakeside Mutual: §3.7 **9 findings → 0**, with the
 system still running; §3.6 **12 credentials in the repository → 0** over
@@ -15,7 +16,10 @@ six gates (MRF `validation/2026-12-16-access-control/`); §3.2 **6 nodes
 reachable from outside → 0** over two generated proposals, the first REPAIR
 COMPLETE on the gates as built and `400` on every route, the second REPAIR
 COMPLETE on the route probe that measured it and on a live probe (MRF
-`validation/2026-12-17-public-exposure/`).
+`validation/2026-12-17-public-exposure/`); §3.8 **3 services accepting
+unauthenticated requests** - two checking nothing, one checking an API key
+over plaintext - measured, with the resolution path built and the generated
+proposal recorded in MRF's validation folder when it has run.
 
 ## What this does, and what it does not
 
@@ -143,6 +147,18 @@ deployment**, because the refactoring - Add an API Gateway - is one change:
 unpublishing a backend only works when whatever reached it from outside now
 reaches it through the gateway.
 
+A §3.8 finding shows in the `.services` editor as a warning on the
+**microservice's name** (`UnauthenticatedTrafficValidator`, reading the
+service's `RequestAuthentication` and `ServerEndpoint` aspects and the
+other loaded services' `ServiceCall` aspects). Its `Ctrl+1` entry is
+*"Propose authenticating every request behind the request authentication of
+PolicyManagement (AI — review required)"*. No dialog: the one decision the
+smell leaves - which paths stay open - is §3.1's declared exceptions, which
+the facts already state. The request says which half is missing (`request`,
+`transport` or `both`), names §3.7's cause `endpoint:<Service>` as the
+transport half where that is missing, and uses the skill
+`resolve-unauthenticated-traffic`. One proposal handles one service.
+
 ## A4. Invoke it
 
 `Ctrl+1` on a warned line offers, for example:
@@ -237,7 +253,10 @@ For a §3.6 finding the skill is
 means close everything. For a §3.2 finding it is
 `lemma-smell-refactoring:resolve-publicly-accessible-microservices`, the
 cause is `exposure:<Node>`, the request carries every reachable node of the
-deployment and a *To stay reachable from the host* list.
+deployment and a *To stay reachable from the host* list. For a §3.8 finding
+it is `lemma-smell-refactoring:resolve-unauthenticated-traffic`, the cause
+is `authentication:<Service>`, and the request says which half is missing
+and names §3.7's `endpoint:<Service>` as the transport half.
 
 Two traps worth knowing before you read `result.json`:
 
@@ -304,6 +323,21 @@ an nginx `location` had discarded the `server`'s `Host`. The last is the
 negative direction, and the one that proves the patch did what the model
 says; the middle one is what proves anything is behind the door.
 
+For a §3.8 cause two checks run inside the `smell` gate and one probe inside
+the `starts` gate: `mismatch`, no reconstructed caller is listed after the
+patch as sending nothing its callee demands that was not listed before - a
+callee that now wants a key one caller does not send is a broken system,
+not a resolved one; `nosecret`, the §3.6 row *Credentials kept in the
+repository* did not rise - §3.1's proposals on this sample each paid for
+their check with a literal key, and this check is what refuses that trade;
+and `probes`, from the host while the patched stack is up with every
+variable the notes name under `## Probes` set to one throwaway key: every
+declared URL has to answer `401` or `403` without a credential and to
+answer with that key. The second direction exists because the first
+generated proposal passed without it: its stack ran with the accepted set
+empty, so a filter that refused everyone satisfied *refused without a
+credential*.
+
 Useful options:
 
 - `--base <ref>` — the commit the patch is measured against. Needed when the
@@ -355,7 +389,8 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 
 ## Known limits
 
-- **Only §3.7, §3.6, §3.1 and §3.2.** The other six smells of the paper have no detection.
+- **Only §3.7, §3.6, §3.1, §3.2 and §3.8.** The other five smells of the paper have no detection.
+- **§3.8 judges the request half for a service no other service calls.** Its clients are browsers and command lines, whose TLS the models do not carry, so the transport half is asked only between microservices, where §3.7 asks it too. Whether a service is called by another is read from the loaded models' `ServiceCall` facts: the editor sees it only for the models it has loaded.
 - **§3.2 judges the Compose deployment only.** Kubernetes manifests are not read, and the report cannot tell two Compose files apart: Lakeside Mutual's one reverse proxy belongs to a demonstration file, not to the system's deployment, so *has an entry point* is a statement about the models and the skill checks what the proxy actually fronts.
 - **Only application-level configuration.** A service-mesh refactoring is
   excluded because MRF does not read Kubernetes manifests, so it could not be

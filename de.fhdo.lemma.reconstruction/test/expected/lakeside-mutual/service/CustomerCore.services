@@ -15,6 +15,7 @@ import datatypes from "../domain/CustomerCore.data" as CustomerCore
 @javaWithSpring::_aspects.AccessRule(pattern = "/customercorefe", access = "permitAll", declaredOpen = true)
 @javaWithSpring::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
 @javaWithSpring::_aspects.ServerEndpoint(connector = "server", port = "8110", ^protocol = "http", tlsEnabled = false)
+@javaWithSpring::_aspects.RequestAuthentication(mechanism = "apiKey", filter = "APIKeyAuthFilter", headerProperty = "apikey.header", keySetProperty = "apikey.validkeys", scope = "allRequests")
 public functional microservice com.lakesidemutual.customercore.CustomerCore {
     @endpoints(javaWithSpring::_protocols.rest:"/customers";)
     interface CustomerInformationHolder {

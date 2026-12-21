@@ -1,0 +1,130 @@
+import technology from "tech.technology" as tech
+
+// One service per outcome of the request-authentication rule (§3.8), and the
+// callers that make the mismatch check bite. The facts are the ones the
+// reconstruction writes: RequestAuthentication per check the chain registers
+// (mechanism = none for a chain that registers nothing), ServerEndpoint per
+// connector with what it demands of a client, CallCredential per interceptor
+// on a caller, ServiceCall per outgoing call.
+
+// Called by no reconstructed service, and a chain that checks nothing: the
+// shape of two of Lakeside Mutual's backends, whose clients are the
+// frontends. The request half is the whole smell for it.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8090", protocol = "HTTP/1.1", tlsEnabled = false, clientAuth = "none")
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "none", scope = "allRequests")
+@tech::_aspects.CallCredential(credentialKind = "apiKey", headerProperty = "apikey.header", credentialProperty = "apikey.value")
+@tech::_aspects.ServiceCall(target = "Keyed", targetKind = "SERVICE", scheme = "http", technology = "RestTemplate")
+public functional microservice com.example.Open {
+    @endpoints(tech::_protocols.rest:"/policies";)
+    interface Policies {
+        @tech::_aspects.PostMapping
+        create(sync in body : string, sync out ok : boolean);
+    }
+}
+
+// The request half only: an API-key filter over a plaintext connector. The
+// shape of Lakeside Mutual's Customer Core, which §3.7 reports as well.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8110", protocol = "HTTP/1.1", tlsEnabled = false, clientAuth = "none")
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+@tech::_aspects.RequestAuthentication(mechanism = "apiKey", filter = "APIKeyAuthFilter", headerProperty = "apikey.header", keySetProperty = "apikey.validkeys", scope = "allRequests")
+@tech::_aspects.ServiceCall(target = "Authenticated", targetKind = "SERVICE", scheme = "https", technology = "RestTemplate")
+@tech::_aspects.CallCredential(credentialKind = "bearerToken", header = "Authorization", credentialProperty = "token.value")
+public functional microservice com.example.Keyed {
+    @endpoints(tech::_protocols.rest:"/customers";)
+    interface Customers {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// The transport half only: every connector demands a certificate, the chain
+// checks nothing on the request, and Authenticated calls it.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8443", protocol = "HTTP/1.1", tlsEnabled = true, clientAuth = "need")
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "none", scope = "allRequests")
+public functional microservice com.example.Certified {
+    @endpoints(tech::_protocols.rest:"/reports";)
+    interface Reports {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// Both halves: mutual TLS on every connector and a token filter on the
+// request, and Keyed calls it. Clean. It calls Certified, HalfCertified and
+// Portless, which is what makes their transport half a question.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8443", protocol = "HTTP/1.1", tlsEnabled = true, clientAuth = "need")
+@tech::_aspects.ServerEndpoint(connector = "management", port = "9443", protocol = "HTTP/1.1", tlsEnabled = true, clientAuth = "need")
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+@tech::_aspects.RequestAuthentication(mechanism = "bearerToken", filter = "AuthenticationTokenFilter", headerProperty = "token.header", scope = "allRequests")
+@tech::_aspects.ServiceCall(target = "Certified", targetKind = "SERVICE", scheme = "https", technology = "RestTemplate")
+@tech::_aspects.ServiceCall(target = "HalfCertified", targetKind = "SERVICE", scheme = "https", technology = "RestTemplate")
+@tech::_aspects.ServiceCall(target = "Portless", targetKind = "SERVICE", scheme = "http", technology = "RestTemplate")
+public functional microservice com.example.Authenticated {
+    @endpoints(tech::_protocols.rest:"/accounts";)
+    interface Accounts {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// One connector of two demands a certificate: not every connector does, so
+// the transport does not authenticate the caller - and Authenticated calls
+// it. Neither half.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8443", protocol = "HTTP/1.1", tlsEnabled = true, clientAuth = "need")
+@tech::_aspects.ServerEndpoint(connector = "legacy", port = "8080", protocol = "HTTP/1.1", tlsEnabled = false, clientAuth = "none")
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "none", scope = "allRequests")
+public functional microservice com.example.HalfCertified {
+    @endpoints(tech::_protocols.rest:"/legacy";)
+    interface Legacy {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// A check the reconstruction could not name: not decidable.
+@technology(tech)
+@tech::_aspects.ServerEndpoint(connector = "main", port = "8080", protocol = "HTTP/1.1", tlsEnabled = false, clientAuth = "none")
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "unresolved", filter = "filters.build()", scope = "unresolved")
+public functional microservice com.example.Odd {
+    @endpoints(tech::_protocols.rest:"/odd";)
+    interface Odd {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// A request check and no connector fact, called by Authenticated: the
+// transport is unknown.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "basic", scope = "allRequests")
+public functional microservice com.example.Portless {
+    @endpoints(tech::_protocols.rest:"/portless";)
+    interface Portless {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// No RequestAuthentication at all: not looked at. It calls Keyed and sends
+// nothing, which is the mismatch.
+@technology(tech)
+@tech::_aspects.ServiceCall(target = "Keyed", targetKind = "SERVICE", scheme = "http", technology = "RestTemplate")
+public functional microservice com.example.Silent {
+    @endpoints(tech::_protocols.rest:"/silent";)
+    interface Silent {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}

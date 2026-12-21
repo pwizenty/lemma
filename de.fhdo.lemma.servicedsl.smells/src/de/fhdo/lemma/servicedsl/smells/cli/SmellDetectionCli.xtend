@@ -8,6 +8,8 @@ import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.AccessResult
+import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
+import de.fhdo.lemma.servicedsl.smells.UnauthenticatedTrafficDetector
 import de.fhdo.lemma.servicedsl.smells.ExposureResult
 import de.fhdo.lemma.servicedsl.smells.PubliclyAccessibleDetector
 import de.fhdo.lemma.servicedsl.smells.InsufficientAccessControlDetector
@@ -117,15 +119,18 @@ class SmellDetectionCli {
         val access = new InsufficientAccessControlDetector().detect(graph)
         // The exposure facts sit on the same nodes as the credential facts.
         val exposure = new PubliclyAccessibleDetector().detect(deployment)
+        // The request-authentication facts sit on the services, beside the
+        // connectors the channel rule read.
+        val authentication = new UnauthenticatedTrafficDetector().detect(graph)
 
         if (reportFile !== null) {
-            val report = new SmellReport().write(result, credentials, access, exposure, graph,
-                unmodelled)
+            val report = new SmellReport().write(result, credentials, access, exposure,
+                authentication, graph, unmodelled)
             Files.write(Paths.get(reportFile), report.getBytes(StandardCharsets.UTF_8))
             println('''Report written to «reportFile».''')
         }
         if (!quiet) {
-            print(summary(result, credentials, access, exposure, models.size))
+            print(summary(result, credentials, access, exposure, authentication, models.size))
             if (!unmodelled.empty) {
                 println('''
                 «unmodelled.size» deployment node(s) deploy no reconstructed microservice, so no channel of theirs was judged:''')
@@ -137,7 +142,7 @@ class SmellDetectionCli {
             System.exit(EXIT_NOTHING_READ)
         }
         if (!result.findings.empty || !credentials.findings.empty || !access.findings.empty
-            || !exposure.findings.empty) {
+            || !exposure.findings.empty || !authentication.findings.empty) {
             System.exit(EXIT_FINDINGS)
         }
     }
@@ -174,7 +179,7 @@ class SmellDetectionCli {
      */
     private def static String summary(DetectionResult result,
         CredentialResult credentials, AccessResult access, ExposureResult exposure,
-        int models) {
+        AuthenticationResult authentication, int models) {
         return '''
         «models» model(s) read.
 
@@ -236,6 +241,23 @@ class SmellDetectionCli {
                 «problem»
             «ENDFOR»
         «ENDIF»
+
+        «UnauthenticatedTrafficDetector.SMELL»
+        «UnauthenticatedTrafficDetector.REFERENCE»
+
+        «authentication.findings.size» finding(s): «
+            authentication.neither.size» with neither half, «
+            authentication.transportOnly.size» mutual TLS without a request check, «
+            authentication.requestOnly.size» a request check over an unauthenticated transport, «
+            authentication.userFacing.size» called by no service and checking nothing; «
+            authentication.authenticated.size» service(s) judged authenticated, «
+            authentication.undecided.size» not decidable, «
+            authentication.unexamined.size» with no authentication fact, «
+            authentication.mismatches.size» caller(s) not sending what the callee demands.
+        «FOR finding : authentication.findings»
+            «finding.service» (missing: «finding.missingHalf»)
+                «finding.reason»
+        «ENDFOR»
         «IF !result.undecided.empty»
 
             Not decidable:

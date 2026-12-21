@@ -46,6 +46,7 @@ import de.fhdo.lemma.data.PrimitiveUnspecified
 // in de.fhdo.lemma.servicedsl.smells.validation, which requires only the
 // metamodels and therefore cycles with nothing.
 import de.fhdo.lemma.servicedsl.smells.validation.InsufficientAccessControlValidator
+import de.fhdo.lemma.servicedsl.smells.validation.UnauthenticatedTrafficValidator
 import de.fhdo.lemma.servicedsl.smells.validation.NonSecuredCommunicationValidator
 import org.eclipse.xtext.validation.ComposedChecks
 
@@ -54,7 +55,8 @@ import org.eclipse.xtext.validation.ComposedChecks
  *
  * @author <a href="mailto:florian.rademacher@fh-dortmund.de">Florian Rademacher</a>
  */
-@ComposedChecks(validators = #[NonSecuredCommunicationValidator, InsufficientAccessControlValidator])
+@ComposedChecks(validators = #[NonSecuredCommunicationValidator, InsufficientAccessControlValidator,
+    UnauthenticatedTrafficValidator])
 class ServiceDslValidator extends AbstractServiceDslValidator {
     @Inject
     ServiceDslQualifiedNameProvider nameProvider

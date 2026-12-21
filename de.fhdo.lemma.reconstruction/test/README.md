@@ -97,7 +97,9 @@ reconstruction attaches them, and the generated `operation/architecture.operatio
 guards that they reach the model with their values. The exposure facts of
 §3.2 - `NodeExposure`, `NodeRole` and `PublishedPort` on every node - were
 merged into the same documents on 2026-12-16 from a run at `622632f`, new
-facts only, `valueSource` relativised the same way.
+facts only, `valueSource` relativised the same way; the request-authentication
+facts of §3.8 - `RequestAuthentication` and `CallCredential` on the four
+Spring services - on 2026-12-21, likewise.
 
 The whole system rather than one service, because a fact about the communication
 between services only arises when both ends are in scope: run against

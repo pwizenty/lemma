@@ -250,6 +250,44 @@ technology javaWithSpring {
             boolean methodSecurity;
         }
 
+        // What a service checks on a request above the transport, for smell
+        // §3.8 Unauthenticated traffic: one entry per filter the security
+        // chain registers or per mechanism the chain enables, and one with
+        // mechanism = none for a chain that registers neither - a service
+        // whose configuration states no check is not a service whose
+        // configuration was never read, which carries no aspect.
+        //
+        // Not <singleval>: a chain may register an API-key filter and enable
+        // HTTP basic. mechanism is apiKey, bearerToken, basic, oidc,
+        // mutualTls, session, none or unresolved; headerProperty and
+        // keySetProperty name the properties, never their values; scope is
+        // allRequests, pathPattern (with pattern) or unresolved. Whether the
+        // check suffices is the rule's judgement, together with the
+        // connector's clientAuth.
+        aspect RequestAuthentication for microservices {
+            string mechanism;
+            string filter;
+            string headerProperty;
+            string keySetProperty;
+            string scope;
+            string pattern;
+        }
+
+        // What a service writes into its outgoing requests, the caller half
+        // of §3.8: one entry per RestTemplate, Feign or WebClient interceptor
+        // that sets a credential header. credentialKind is apiKey,
+        // bearerToken, basic or unresolved; header is the literal name where
+        // the interceptor writes it, headerProperty the property where it
+        // reads it; credentialProperty names the property the value is taken
+        // from, by name only. Pairs with the callee's RequestAuthentication
+        // across a ServiceCall.
+        aspect CallCredential for microservices {
+            string credentialKind;
+            string header;
+            string headerProperty;
+            string credentialProperty;
+        }
+
         // One outgoing call of a service, and the transport it uses.
         //
         // ServiceCommunicationTransport above says what a service's calls use

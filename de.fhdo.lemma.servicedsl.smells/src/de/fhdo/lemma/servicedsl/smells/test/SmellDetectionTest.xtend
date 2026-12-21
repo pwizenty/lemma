@@ -8,6 +8,8 @@ import de.fhdo.lemma.operationdsl.diagram.OperationModelReader
 import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import de.fhdo.lemma.servicedsl.smells.AccessResult
+import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
+import de.fhdo.lemma.servicedsl.smells.UnauthenticatedTrafficDetector
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
@@ -20,6 +22,8 @@ import de.fhdo.lemma.servicedsl.smells.PubliclyAccessibleDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
 import de.fhdo.lemma.servicedsl.smells.validation.AccessRule
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationJudgement
+import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
@@ -125,6 +129,18 @@ class SmellDetectionTest {
         exposureFindingsBecomeOneRequestForTheDeployment
         theExposurePromptNamesWhatStaysOnTheHost
         anExposureProposalIsRecordedAsItsOwnSmell
+        aServiceWithNeitherHalfIsTheSmell
+        mutualTlsAloneIsStillTheSmell
+        aRequestCheckOverPlaintextIsStillTheSmell
+        bothHalvesAreClean
+        whatTheFactsDoNotSettleIsUndecided
+        aServiceWithNoAuthenticationFactIsCountedApart
+        aCallerSendingNothingTheCalleeDemandsIsAMismatch
+        authenticationVerdictsAreSharedWithTheEditor
+        theReportHasAnAuthenticationSection
+        authenticationFindingsBecomeOneRequestPerService
+        theAuthenticationPromptNamesTheMissingHalf
+        anAuthenticationProposalIsRecordedAsItsOwnSmell
         bothNodeSmellsAreJudgedFromOneGraph
 
         println('''
@@ -1991,5 +2007,253 @@ class SmellDetectionTest {
             exposure.nodesJudged + exposure.unexamined.size, 8)
         check("a run without a deployment judges nothing and says so",
             new PubliclyAccessibleDetector().detect(null).problems.empty, false)
+    }
+
+    // ------------------------------------------------------------------
+    // §3.8 Unauthenticated traffic
+
+    private def static AuthenticationResult judgeAuthentication(String fixture) {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + fixture) as Path
+        ])
+        return new UnauthenticatedTrafficDetector().detect(graph)
+    }
+
+    /**
+     * A chain that checks nothing on a service no other service calls: the
+     * shape of two of Lakeside Mutual's backends, whose clients are the
+     * frontends. Catches a rule that reads ``mechanism = none`` as nothing
+     * to report, and one that demands mutual TLS of a browser.
+     */
+    private def static void aServiceWithNeitherHalfIsTheSmell() {
+        val result = judgeAuthentication("/authentication.services")
+        val finding = result.findings.findFirst[service == "Open"]
+        check("the service is a finding", finding !== null, true)
+        check("missing the request half only, being called by no service", finding?.missingHalf, "request")
+        check("and known as user-facing", finding?.calledByServices, false)
+        check("counted under its own row", result.userFacing.map[service], #["Open"])
+        check("its cause is the service's request authentication", finding?.rootCauseId, "authentication:Open")
+        check("and names §3.7's cause for the transport", finding?.transportCauseId, "endpoint:Open")
+        check("the reason says no service calls it",
+            finding?.reason?.contains("no reconstructed microservice calls the service"), true)
+        check("the evidence is the chain's check and the connector",
+            finding?.evidence?.exists[contains("RequestAuthentication")]
+                && finding.evidence.exists[contains("ServerEndpoint")], true)
+        val half = result.findings.findFirst[service == "HalfCertified"]
+        check("a service another one calls over a plaintext connector misses both",
+            half?.missingHalf, "both")
+        check("the reason says nothing establishes who is asking",
+            half?.reason?.contains("nothing establishes who is asking"), true)
+    }
+
+    /**
+     * Every connector demands a certificate and nothing checks the request.
+     * The paper requires both, so this is a finding with its own reason,
+     * and the plan's §11 asked that it never be suppressed.
+     */
+    private def static void mutualTlsAloneIsStillTheSmell() {
+        val result = judgeAuthentication("/authentication.services")
+        val finding = result.findings.findFirst[service == "Certified"]
+        check("mutual TLS alone is a finding", finding !== null, true)
+        check("missing the request half", finding?.missingHalf, "request")
+        check("counted under its own row", result.transportOnly.map[service], #["Certified"])
+        check("and the reason says the paper requires both",
+            finding?.reason?.contains("the paper requires both"), true)
+        val half = result.findings.findFirst[service == "HalfCertified"]
+        check("one connector without a certificate is not the transport half",
+            half?.missingHalf, "both")
+        check("and is not counted as mutual TLS alone", result.transportOnly.exists[service == "HalfCertified"], false)
+    }
+
+    /**
+     * An API-key filter over a plaintext connector: the shape of Lakeside
+     * Mutual's Customer Core, which §3.7 reports too.
+     */
+    private def static void aRequestCheckOverPlaintextIsStillTheSmell() {
+        val result = judgeAuthentication("/authentication.services")
+        val finding = result.findings.findFirst[service == "Keyed"]
+        check("a request check over plaintext is a finding", finding !== null, true)
+        check("missing the transport half", finding?.missingHalf, "transport")
+        check("counted under its own row", result.requestOnly.map[service], #["Keyed"])
+        check("the mechanisms are carried", finding?.mechanisms, #["apiKey"])
+        check("the plain case is counted apart from both", result.neither.map[service],
+            #["HalfCertified"])
+    }
+
+    private def static void bothHalvesAreClean() {
+        val result = judgeAuthentication("/authentication.services")
+        check("both halves are clean", result.findings.exists[service == "Authenticated"], false)
+        check("called by Keyed, so judged on both halves",
+            result.authenticated.findFirst[startsWith("Authenticated")]?.contains("every connector demands"), true)
+        check("and listed as authenticated",
+            result.authenticated.exists[startsWith("Authenticated")], true)
+        check("the clean entry names both halves",
+            result.authenticated.findFirst[startsWith("Authenticated")]?.contains("bearerToken"), true)
+    }
+
+    private def static void whatTheFactsDoNotSettleIsUndecided() {
+        val result = judgeAuthentication("/authentication.services")
+        check("a check the reader could not name is undecided",
+            result.undecided.exists[startsWith("Odd")], true)
+        check("and not a finding", result.findings.exists[service == "Odd"], false)
+        check("a service with no connector fact is undecided",
+            result.undecided.exists[startsWith("Portless")], true)
+        check("so seven services were judged", result.servicesJudged, 7)
+    }
+
+    private def static void aServiceWithNoAuthenticationFactIsCountedApart() {
+        val result = judgeAuthentication("/authentication.services")
+        check("a service with no RequestAuthentication is not looked at", result.unexamined, #["Silent"])
+        check("and not undecided", result.undecided.exists[startsWith("Silent")], false)
+    }
+
+    /**
+     * Silent calls Keyed and sends nothing; Open calls Keyed and sends the
+     * key. Catches a check that flags every caller, or none.
+     */
+    private def static void aCallerSendingNothingTheCalleeDemandsIsAMismatch() {
+        val result = judgeAuthentication("/authentication.services")
+        check("two mismatches", result.mismatches.size, 2)
+        val silent = result.mismatches.findFirst[startsWith("Silent -> Keyed")]
+        check("the silent caller", silent !== null, true)
+        check("saying what the callee demands", silent?.contains("demands apiKey"), true)
+        check("and that nothing is sent", silent?.contains("no credential"), true)
+        check("a caller that sends nothing to a basic-authenticated callee",
+            result.mismatches.exists[startsWith("Authenticated -> Portless") && contains("demands basic")], true)
+        check("a caller that sends what is demanded is no mismatch",
+            result.mismatches.exists[startsWith("Open ->") || startsWith("Keyed ->")], false)
+    }
+
+    /**
+     * The one rule, called with plain values as the editor calls it.
+     */
+    private def static void authenticationVerdictsAreSharedWithTheEditor() {
+        check("neither half is the smell",
+            AuthenticationVerdict.of("none", #["none"], true).outcome, AuthenticationVerdict.Outcome.FINDING)
+        check("the transport alone is the smell",
+            AuthenticationVerdict.of("need", #["none"], true).outcome,
+            AuthenticationVerdict.Outcome.FINDING_TRANSPORT_ONLY)
+        check("the request alone is the smell between services",
+            AuthenticationVerdict.of("want", #["apiKey"], true).outcome,
+            AuthenticationVerdict.Outcome.FINDING_REQUEST_ONLY)
+        check("both halves are clean",
+            AuthenticationVerdict.of("need", #["apiKey"], true).outcome, AuthenticationVerdict.Outcome.AUTHENTICATED)
+        check("a check beside none counts", AuthenticationVerdict.of("need", #["none", "basic"], true).smell, false)
+        check("unresolved is undecided",
+            AuthenticationVerdict.of("need", #["unresolved"], true).outcome, AuthenticationVerdict.Outcome.UNDECIDED)
+        check("no connector fact is undecided",
+            AuthenticationVerdict.of(null, #["apiKey"], true).outcome, AuthenticationVerdict.Outcome.UNDECIDED)
+        check("a service no service calls is judged on the request alone",
+            AuthenticationVerdict.of("none", #["apiKey"], false).outcome, AuthenticationVerdict.Outcome.AUTHENTICATED)
+        check("and checking nothing is the smell for it",
+            AuthenticationVerdict.of("none", #["none"], false).outcome, AuthenticationVerdict.Outcome.FINDING_USER_FACING)
+        check("even with no connector fact",
+            AuthenticationVerdict.of(null, #["none"], false).outcome, AuthenticationVerdict.Outcome.FINDING_USER_FACING)
+        check("the missing half is named", AuthenticationVerdict.of("need", #["none"], true).missingHalf, "request")
+        check("for a user-facing service too", AuthenticationVerdict.of("none", #["none"], false).missingHalf, "request")
+        check("and null where nothing is missing", AuthenticationVerdict.of("need", #["oidc"], true).missingHalf, null)
+        check("every connector has to demand it",
+            AuthenticationJudgement.clientAuthOf(#["need", "none"]), "none")
+        check("one value missing is unknown", AuthenticationJudgement.clientAuthOf(#["need", null]), null)
+        check("a plaintext connector without the value demands nothing",
+            AuthenticationJudgement.demandOf("false", null), "none")
+        check("a TLS connector without the value is unknown", AuthenticationJudgement.demandOf("true", null), null)
+        check("a stated value wins", AuthenticationJudgement.demandOf("true", "need"), "need")
+        check("the cause id has its own prefix",
+            RootCause.ofAuthentication("Open").id, "authentication:Open")
+    }
+
+    private def static void theReportHasAnAuthenticationSection() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/authentication.services") as Path
+        ])
+        val report = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new CredentialResult, new InsufficientAccessControlDetector().detect(graph),
+            new ExposureResult, new UnauthenticatedTrafficDetector().detect(graph),
+            graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + UnauthenticatedTrafficDetector.SMELL), true)
+        check("it names both refactorings", report.contains("Use Mutual TLS and Use OpenID Connect"), true)
+        check("it counts the services", report.contains("| Services accepting unauthenticated requests | 4 |"), true)
+        check("it counts mutual TLS alone apart",
+            report.contains("| Services with mutual TLS but no request check | 1 |"), true)
+        check("it counts a request check over plaintext apart",
+            report.contains("| Services with a request check over an unauthenticated transport | 1 |"), true)
+        check("and the user-facing service apart",
+            report.contains("| Services called by no other service and checking nothing | 1 |"), true)
+        check("it says what has to change", report.contains("`authentication:Open`"), true)
+        check("naming the transport half beside it", report.contains("transport half `endpoint:HalfCertified`"), true)
+        check("and saying which service no service calls", report.contains("`authentication:Open`) - missing request; called by no reconstructed service"), true)
+        check("it lists the mismatch apart",
+            report.contains("### Callers not sending what the callee demands") && report.contains("Silent -> Keyed"), true)
+        check("it names the service with no fact", report.contains("### No authentication fact at all"), true)
+        check("and says how many smells it judged", report.contains("Three smells are judged"), true)
+    }
+
+    private def static void authenticationFindingsBecomeOneRequestPerService() {
+        val result = judgeAuthentication("/authentication.services")
+        val requests = RefactoringRequests.ofAuthentication(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-unauthenticated-traffic")
+
+        check("one request per service", requests.size, 4)
+        check("every finding lands in a request",
+            requests.map[authentication.size].reduce[a, b | a + b], result.findings.size)
+        check("a request is valid on its own", requests.forall[valid], true)
+        check("and knows it is about authentication", requests.forall[forAuthentication], true)
+        val open = requests.findFirst[rootCauseId == "authentication:Open"]
+        check("a request names the other services as out of scope",
+            open?.otherCauses?.exists[contains("Keyed")], true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(open).contains("authentication-open"), true)
+    }
+
+    private def static void theAuthenticationPromptNamesTheMissingHalf() {
+        val result = judgeAuthentication("/authentication.services")
+        val requests = RefactoringRequests.ofAuthentication(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-unauthenticated-traffic")
+        val both = PromptBuilder.request(requests.findFirst[rootCauseId == "authentication:HalfCertified"])
+        val userFacing = PromptBuilder.request(requests.findFirst[rootCauseId == "authentication:Open"])
+        val requestHalf = PromptBuilder.request(requests.findFirst[rootCauseId == "authentication:Certified"])
+        val transportHalf = PromptBuilder.request(requests.findFirst[rootCauseId == "authentication:Keyed"])
+        val constraints = PromptBuilder.constraints(requests.head)
+
+        check("the prompt names the skill", both.contains("resolve-unauthenticated-traffic"), true)
+        check("and the smell", both.contains(AuthenticationVerdict.SMELL), true)
+        check("both halves where both are missing", both.contains("**both halves**"), true)
+        check("delegating the transport to §3.7's cause", both.contains("`endpoint:HalfCertified`"), true)
+        check("the request half where the transport is done", requestHalf.contains("its connectors already demand a client certificate"), true)
+        check("and no transport delegation then", requestHalf.contains("resolve-non-secured-communication"), false)
+        check("the request half alone for a user-facing service",
+            userFacing.contains("no reconstructed microservice calls it"), true)
+        check("without demanding mutual TLS of its clients", userFacing.contains("resolve-non-secured-communication"), false)
+        check("the transport half where the request is done", transportHalf.contains("**the transport half**"), true)
+        check("the constraints forbid a literal credential", constraints.contains("Never introduce the credential as a literal"), true)
+        check("and demand the probes", constraints.contains("## Probes"), true)
+        check("they are not the §3.7 constraints", constraints == PromptBuilder.constraints, false)
+    }
+
+    private def static void anAuthenticationProposalIsRecordedAsItsOwnSmell() {
+        val result = judgeAuthentication("/authentication.services")
+        val request = RefactoringRequests.ofAuthentication(result, "/tmp/system",
+            "lemma-smell-refactoring:resolve-unauthenticated-traffic")
+            .findFirst[rootCauseId == "authentication:Open"]
+        val folder = Files.createTempDirectory("lemma-authentication-record")
+        val proposal = new de.fhdo.lemma.servicedsl.smells.refactoring.Proposal
+        proposal.patch = "diff --git a/x b/x\n"
+        val written = ProposalRecord.write(folder, request, proposal, "skill text")
+        val recorded = RecordedProposal.at(written)
+
+        check("the record names the smell", recorded.smell, AuthenticationVerdict.SMELL)
+        check("and knows it is about authentication", recorded.forAuthentication, true)
+        check("not about access", recorded.forAccess, false)
+        check("the commit message cites §3.8",
+            recorded.commitMessage.contains("§3.8, " + AuthenticationVerdict.SMELL), true)
+        check("and its subject carries a verb",
+            recorded.commitMessage.startsWith("Authenticate every request to Open\n"), true)
+        val model = Files.readString(written.resolve("model.txt"))
+        check("the record states the missing half", model.contains("missingHalf   request"), true)
+        check("and the transport cause", model.contains("transport     endpoint:Open"), true)
     }
 }

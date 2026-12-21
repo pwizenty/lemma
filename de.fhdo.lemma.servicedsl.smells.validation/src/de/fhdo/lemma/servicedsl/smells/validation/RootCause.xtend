@@ -26,6 +26,7 @@ class RootCause {
     public static val KIND_CREDENTIAL = "credential"
     public static val KIND_ACCESS = "access"
     public static val KIND_EXPOSURE = "exposure"
+    public static val KIND_AUTHENTICATION = "authentication"
 
     static val UNKNOWN = "<unknown>"
 
@@ -153,6 +154,27 @@ class RootCause {
         val name = if (node.nullOrEmpty) UNKNOWN else node
         return new RootCause(KIND_EXPOSURE, '''«KIND_EXPOSURE»:«name»'''.toString,
             '''the published ports of «name»'''.toString)
+    }
+
+    /**
+     * The cause behind a service that accepts requests without establishing
+     * who sent them: that service's request authentication.
+     *
+     * Keyed by the service, as §3.7's ``endpoint:<service>`` is, and
+     * deliberately not the same id: the two smells share the channel and not
+     * the work. A §3.7 patch secures the transport, a §3.8 patch adds the
+     * check on the request, and the verify step classifies a record by the
+     * id's prefix. A §3.8 request names the §3.7 cause of the same service
+     * as the transport half, so a reader sees the pair.
+     *
+     * @param service the simple name of the service, or null where the model
+     *     does not say
+     * @return the cause
+     */
+    static def RootCause ofAuthentication(String service) {
+        val name = if (service.nullOrEmpty) UNKNOWN else service
+        return new RootCause(KIND_AUTHENTICATION, '''«KIND_AUTHENTICATION»:«name»'''.toString,
+            '''the request authentication of «name»'''.toString)
     }
 
     override equals(Object other) {

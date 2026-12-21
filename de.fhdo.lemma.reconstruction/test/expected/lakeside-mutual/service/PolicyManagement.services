@@ -13,6 +13,8 @@ import microservices from "CustomerCore.services" as CustomerCore
 @javaWithSpring::_aspects.MessageChannel(role = "producer", queue = "policy-created-event-queue", target = "CustomerSelfService", broker = "activemq", scheme = "tcp", transport = "plaintext")
 @javaWithSpring::_aspects.MessageChannel(role = "consumer", queue = "insurance-quote-request-event-queue", target = "CustomerSelfService", broker = "activemq", scheme = "tcp", transport = "plaintext")
 @javaWithSpring::_aspects.MessageChannel(role = "consumer", queue = "customer-decision-event-queue", target = "CustomerSelfService", broker = "activemq", scheme = "tcp", transport = "plaintext")
+@javaWithSpring::_aspects.CallCredential(credentialKind = "apiKey", headerProperty = "apikey.header", credentialProperty = "apikey.value")
+@javaWithSpring::_aspects.RequestAuthentication(mechanism = "none", scope = "allRequests")
 public functional microservice com.lakesidemutual.policymanagement.PolicyManagement {
     required microservices {
         CustomerCore::com.lakesidemutual.customercore.CustomerCore

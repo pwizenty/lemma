@@ -81,6 +81,36 @@ class SmellReport {
     }
 
     /**
+     * Write the report of a run that judged all five smells.
+     *
+     * @param result what the channel detection found
+     * @param credentials what the credential detection found
+     * @param access what the access-control detection found
+     * @param exposure what the exposure detection found
+     * @param authentication what the request-authentication detection found
+     * @param graph the services it was found in
+     * @param unmodelled deployment nodes that deploy no reconstructed
+     *     microservice, from [[DeploymentCoverage]]
+     * @return the Markdown of the report
+     */
+    def String write(DetectionResult result, CredentialResult credentials,
+        AccessResult access, ExposureResult exposure, AuthenticationResult authentication,
+        ServiceGraph graph, List<String> unmodelled) {
+        this.credentials = credentials
+        this.access = access
+        this.exposure = exposure
+        this.authentication = authentication
+        return write(result, graph, unmodelled)
+    }
+
+    /**
+     * What the request-authentication detection found, empty for a run that
+     * did not judge it. Its section is left out when it holds nothing, as
+     * the others are.
+     */
+    var AuthenticationResult authentication = new AuthenticationResult
+
+    /**
      * What the exposure detection found, empty for a run that did not judge
      * it. Its section is left out when it holds nothing, as the others are.
      */
@@ -116,9 +146,9 @@ class SmellReport {
             # Security smells
 
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
-            «IF judgedCredentials || judgedAccess || judgedExposure»
+            «IF judgedCredentials || judgedAccess || judgedExposure || judgedAuthentication»
 
-            «smellsJudged» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF»«IF judgedExposure»; the node rows count §3.2, one per node, from the operation model«ENDIF».
+            «smellsJudged» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF»«IF judgedExposure»; the node rows count §3.2, one per node, from the operation model«ENDIF»«IF judgedAuthentication»; the service rows count §3.8, one per service, from the service models«ENDIF».
             «ENDIF»
 
             | | |
@@ -150,6 +180,16 @@ class SmellReport {
                 | Nodes whose exposure could not be judged | «exposure.undecided.size» |
                 | Nodes with no exposure fact | «exposure.unexamined.size» |
                 | Deployment nodes judged for exposure | «exposure.nodesJudged» |
+            «ENDIF»
+            «IF judgedAuthentication»
+                | Services accepting unauthenticated requests | «authentication.findings.size» |
+                | Services with mutual TLS but no request check | «authentication.transportOnly.size» |
+                | Services with a request check over an unauthenticated transport | «authentication.requestOnly.size» |
+                | Services called by no other service and checking nothing | «authentication.userFacing.size» |
+                | Services judged authenticated | «authentication.authenticated.size» |
+                | Services whose authentication could not be judged | «authentication.undecided.size» |
+                | Services with no authentication fact | «authentication.unexamined.size» |
+                | Callers not sending what the callee demands | «authentication.mismatches.size» |
             «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
@@ -459,6 +499,82 @@ class SmellReport {
 
                 «ENDIF»
             «ENDIF»
+            «IF judgedAuthentication»
+                ## «UnauthenticatedTrafficDetector.SMELL»
+
+                «UnauthenticatedTrafficDetector.REFERENCE». A microservice accepts a request without establishing who sent it, from outside the application or from another of its microservices. Suggested refactorings: **«UnauthenticatedTrafficDetector.REFACTORING»** - and the paper says both apply, so a service is clean only with both halves: a transport that authenticates the peer, and a check on the request itself.
+
+                Judged per service from what its connectors demand of a client (`clientAuth`, the fact §3.7 reads), what its security chain checks on the request (`RequestAuthentication`), and whether another reconstructed microservice calls it (`ServiceCall`). The paper assigns mutual TLS to the traffic between microservices and OpenID Connect to the user context, so a service no other service calls is judged on the request half alone: its clients hold no client certificate, and their TLS is a fact the models do not carry. A service whose chain registers no check carries `mechanism = none`, which is a fact; a service with no `RequestAuthentication` at all was not looked at and is listed apart. The paths §3.1 lists as open on purpose stay open under a check and are not repeated here.
+
+                «IF authentication.findings.empty»
+                    No finding.«IF !authentication.undecided.empty» «authentication.undecided.size» service(s) below could not be judged.«ENDIF»«IF !authentication.unexamined.empty» «authentication.unexamined.size» service(s) carry no authentication fact at all, so nothing was judged for them.«ENDIF»
+
+                «ELSE»
+                    «authentication.findings.size» service(s) accept requests without establishing who sent them.
+
+                    | Service | Called by a service | Transport | Request | Missing | Why |
+                    |---|---|---|---|---|---|
+                    «FOR finding : authentication.findings»
+                        | «finding.service» | «IF finding.calledByServices»yes«ELSE»no«ENDIF» | clientAuth «finding.clientAuth ?: "unknown"» | «finding.mechanisms.join(", ")» | «finding.missingHalf» | «finding.reason» |
+                    «ENDFOR»
+
+                    ### What has to change
+
+                    «authentication.findings.size» finding(s) come from «authentication.byRootCause.size» cause(s). A cause is one service's request authentication; the transport half of a cause is §3.7's cause for the same service, named beside it, because a patch that secures the channel and a patch that checks the request are two pieces of work on one door.
+
+                    «FOR cause : authentication.byRootCause.entrySet»
+                        - **«cause.value.head.rootCauseLabel ?: cause.key»** (`«cause.key»`) - missing «cause.value.head.missingHalf»«IF cause.value.head.missingHalf != "request"»; transport half `«cause.value.head.transportCauseId»`«ENDIF»«IF !cause.value.head.calledByServices»; called by no reconstructed service«ENDIF»
+                    «ENDFOR»
+
+                    ### Evidence, as the models state it
+
+                    «FOR finding : authentication.findings»
+                        - **«finding.service»**
+                        «FOR item : finding.evidence»
+                            «"  "»- `«item»`
+                        «ENDFOR»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authentication.mismatches.empty»
+                    ### Callers not sending what the callee demands
+
+                    Not findings of this smell: a callee that demands a credential one of its reconstructed callers does not send is a broken system or a reading gap, and either belongs in front of a reviewer rather than in the count above.
+
+                    «FOR entry : authentication.mismatches»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authentication.authenticated.empty»
+                    ### Judged authenticated
+
+                    «FOR entry : authentication.authenticated»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authentication.undecided.empty»
+                    ### Could not be judged
+
+                    The facts in the models do not settle these. Reported rather than counted as authenticated, so a system that does not smell and a system whose chain or connectors the reconstruction could not read do not look alike.
+
+                    «FOR entry : authentication.undecided»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authentication.unexamined.empty»
+                    ### No authentication fact at all
+
+                    These services carry no `RequestAuthentication`. That is not a statement that they check nothing: a service that authenticates through something the reconstruction does not read - a Node middleware, a gateway in front of it - looks exactly the same in the models.
+
+                    «FOR entry : authentication.unexamined»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+            «ENDIF»
             «IF !unmodelled.empty»
                 ## Potential unmodelled clients
 
@@ -510,12 +626,20 @@ class SmellReport {
     }
 
     /**
+     * Whether the request-authentication detection ran at all, by the same
+     * rule.
+     */
+    private def boolean judgedAuthentication() {
+        return authentication.servicesJudged > 0 || !authentication.unexamined.empty
+    }
+
+    /**
      * How many smells the run judged, as a word: the channel rule always,
      * the others where they ran.
      */
     private def String smellsJudged() {
         val count = 1 + (if (judgedCredentials) 1 else 0) + (if (judgedAccess) 1 else 0)
-            + (if (judgedExposure) 1 else 0)
-        return #["One", "Two", "Three", "Four"].get(count - 1)
+            + (if (judgedExposure) 1 else 0) + (if (judgedAuthentication) 1 else 0)
+        return #["One", "Two", "Three", "Four", "Five"].get(count - 1)
     }
 }
