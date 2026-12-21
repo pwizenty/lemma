@@ -12,8 +12,10 @@ system still running; §3.6 **12 credentials in the repository → 0** over
 three generated proposals, each passing all five gates; §3.1 **18 operations
 anyone may invoke → 0** over two generated proposals, each REPAIR COMPLETE on
 six gates (MRF `validation/2026-12-16-access-control/`); §3.2 **6 nodes
-reachable from outside** on the Compose deployment, 1 reverse proxy
-reachable by design, 1 internal.
+reachable from outside → 0** over two generated proposals, the first REPAIR
+COMPLETE on the gates as built and `400` on every route, the second REPAIR
+COMPLETE on the route probe that measured it and on a live probe (MRF
+`validation/2026-12-17-public-exposure/`).
 
 ## What this does, and what it does not
 
@@ -292,9 +294,15 @@ host alone after the patch that was not before unless the record's
 door moved, not closed; `nodes`, the deployment judged for exposure has as
 many nodes as before - a service deleted from the Compose file is a finding
 gone and a service gone; and `probes`, from the host while the patched
-stack is up: the gateway answers, and a port the baseline reported as
-published refuses a connection. The last is the negative direction, and
-the one that proves the patch did what the model says.
+stack is up: an entry point answers, every `http://localhost:<port>/<prefix>/`
+route the proposal's `REFACTORING-NOTES.md` declares answers with something
+other than Tomcat's `400` or nginx's `502`, and a port the baseline reported
+as published refuses a connection. The route check exists because the first
+generated proposal passed without it: the gateway answered, every backend
+port was shut, and every route returned `400` - a `proxy_set_header` inside
+an nginx `location` had discarded the `server`'s `Host`. The last is the
+negative direction, and the one that proves the patch did what the model
+says; the middle one is what proves anything is behind the door.
 
 Useful options:
 
