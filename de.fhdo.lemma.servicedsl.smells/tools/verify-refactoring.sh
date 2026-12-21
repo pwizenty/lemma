@@ -575,17 +575,49 @@ authentication_checks() {
     fi
 }
 
-# The probe of a §3.8 patch, run while the patched stack is up: every URL
-# the proposal's notes declare under "## Probes" is requested without a
-# credential and has to be refused with 401 or 403. Sets PROBE_RESULT.
-authentication_probes() {
-    local urls url code refused=() accepted=() unreachable=()
-    urls="$(awk '
+# The probe of a §3.8 patch, in both directions. The proposal's notes
+# declare, under "## Probes", the environment variables that hold the
+# accepted set and the clients' key ("- env: A, B") and the URLs of the
+# service. Before the patched stack starts, every declared variable is set
+# to one throwaway key; then every URL is requested without a credential,
+# which has to be refused with 401 or 403, and with "Authorization: Bearer
+# <that key>", which has to be answered. The second direction is what
+# tells a check from a wall: a filter that rejects everything passes the
+# first, and did, on the first generated proposal - whose stack ran with
+# the accepted set empty. Sets PROBE_RESULT.
+PROBE_KEY="lemma-probe-$(date +%s)-$RANDOM"
+
+authentication_probe_lines() {
+    awk '
         /^## / { inside = ($0 == "## Probes") ; next }
         inside && /^- / { print }
-    ' "$WORK/REFACTORING-NOTES.md" 2>/dev/null | grep -oE 'https?://localhost:[0-9]+/[^ `)]*' | sort -u)"
+    ' "$WORK/REFACTORING-NOTES.md" 2>/dev/null
+}
+
+authentication_probe_env() {
+    # The variables the notes declare, one per line.
+    authentication_probe_lines | grep -E '^- env:' | sed 's/^- env://' | tr ',' '\n' | sed 's/[[:space:]]//g' | grep -E '^[A-Za-z_][A-Za-z0-9_]*$' || true
+}
+
+authentication_export_key() {
+    local name
+    while IFS= read -r name; do
+        [[ -z "$name" ]] && continue
+        export "$name=$PROBE_KEY"
+    done < <(authentication_probe_env)
+}
+
+authentication_probes() {
+    local urls url code refused=() accepted=() unreachable=() answered=() walled=()
+    local names
+    names="$(authentication_probe_env | tr '\n' ' ')"
+    urls="$(authentication_probe_lines | grep -vE '^- env:' | grep -oE 'https?://localhost:[0-9]+/[^ `)]*' | sort -u)"
     if [[ -z "$urls" ]]; then
         PROBE_RESULT="fail REFACTORING-NOTES.md declares no URL under '## Probes', so nothing proves the check refuses a request without a credential"
+        return
+    fi
+    if [[ -z "$names" ]]; then
+        PROBE_RESULT="fail REFACTORING-NOTES.md declares no '- env:' line under '## Probes', so no key could be supplied and a check that rejects everyone cannot be told from one that works"
         return
     fi
     for url in $urls; do
@@ -595,13 +627,20 @@ authentication_probes() {
             000) unreachable+=("$url") ;;
             *) accepted+=("$url=$code") ;;
         esac
+        code="$(curl -s -k -m 8 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $PROBE_KEY" "$url" 2>/dev/null || echo 000)"
+        case "$code" in
+            401|403|000) walled+=("$url=$code") ;;
+            *) answered+=("$url=$code") ;;
+        esac
     done
     if (( ${#accepted[@]} > 0 )); then
         PROBE_RESULT="fail a request without a credential is not refused: ${accepted[*]}"
     elif (( ${#unreachable[@]} > 0 )); then
         PROBE_RESULT="fail declared URL(s) do not answer at all: ${unreachable[*]}"
+    elif (( ${#walled[@]} > 0 )); then
+        PROBE_RESULT="fail a request with the key the stack was given (${names% }) is refused too, so the check accepts nobody: ${walled[*]}"
     else
-        PROBE_RESULT="pass every declared URL refuses a request without a credential (${refused[*]})"
+        PROBE_RESULT="pass every declared URL refuses a request without a credential (${refused[*]}) and answers with the key supplied through ${names% }(${answered[*]})"
     fi
 }
 
@@ -893,6 +932,13 @@ CHANNEL_ERRORS="ECONNREFUSED|ECONNRESET|EPROTO|Connection refused\
 # order nobody fixed.
 compose_up_and_settle() {
     local tree="$1" log="$2" up=0
+
+    # A §3.8 patch takes its accepted set from the environment; the probe
+    # supplies one throwaway key under every variable the notes declare,
+    # for the patched tree and the control alike.
+    if [[ "$AUTHENTICATION_CAUSE" == 1 ]]; then
+        authentication_export_key
+    fi
 
     # The same material the inplace gate needs. In the patched tree it has
     # usually been generated already and generating it again is harmless; in the

@@ -73,9 +73,17 @@ request also names §3.7's cause for the same service.
    a request to the service without a credential answers `401`, one with
    the credential answers as before, and a caller's own call still works.
 7. **Declare the probes.** In `REFACTORING-NOTES.md`, under a heading
-   `## Probes`, one line per URL of the service that must now refuse a
-   request without a credential, as `- http://localhost:<port>/<path>`.
-   The verify step sends exactly those requests and expects `401` or `403`.
+   `## Probes`, first one line naming every environment variable that has
+   to hold the key for the stack to work - the service's accepted set and
+   each client's key - as `- env: APIKEY_VALIDKEYS, FRONTEND_APIKEY`; then
+   one line per URL of the service, as `- http://localhost:<port>/<path>`.
+   The verify step sets every named variable to one throwaway key before
+   it starts the stack, requests every URL without a credential and
+   expects `401` or `403`, and requests it again with
+   `Authorization: Bearer <that key>` and expects an answer. A check that
+   rejects everyone passes the first and fails the second; the first
+   generated proposal on this sample did exactly that under a stack whose
+   accepted set was empty.
 
 ## Recipes
 
@@ -112,8 +120,9 @@ have worked - however correct it is.
   than before
 - the test suite of every affected service passes on a **clean checkout of
   the patch**, with no `.env` and no generated key material
-- the system starts, and every URL declared under `## Probes` refuses a
-  request without a credential
+- the system starts with the declared variables set to one key, and every
+  URL declared under `## Probes` refuses a request without a credential
+  and answers one with that key
 
 ## Pitfalls
 
@@ -124,9 +133,13 @@ that the toolchain cannot read.
   set, and the first place to put it is `application.properties`. That is
   how §3.1's proposals on this sample each introduced a §3.6 finding. A
   placeholder with no default, and the value from the environment.
-- **A check that accepts nothing.** A filter that lets an absent header
-  through, or compares against an empty set, reconstructs as a check and
-  authenticates nobody. The probe sends no credential and expects `401`.
+- **A check that accepts nothing, or everything.** A filter that lets an
+  absent header through reconstructs as a check and authenticates nobody;
+  one that compares against an empty set rejects everyone, which clears
+  the finding and breaks the system. The probe sends no credential and
+  expects `401`, then sends the key the stack was given and expects an
+  answer - so the `- env:` line has to name every variable the key lives
+  in, or the second request cannot be made.
 - **The transport half declared done.** Mutual TLS from §3.7 clears §3.7
   and leaves this smell's `request` half open; the rule reports it under
   its own reason. Do not stop at the transport.

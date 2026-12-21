@@ -150,10 +150,13 @@ class PromptBuilder {
         record it in REFACTORING-NOTES.md at the repository root, listing what
         you changed, which mechanism the service now checks and from which
         properties, which callers now send it, and - under a heading
-        `## Probes` - one line per URL of the service that must now answer
-        401 or 403 to a request without a credential, as
-        `- http://localhost:<port>/<path>`. The verify step sends exactly
-        those requests.
+        `## Probes` - first a line `- env: VAR1, VAR2` naming every
+        environment variable that has to hold the key for the stack to work
+        (the accepted set and each client's key), then one line per URL of
+        the service as `- http://localhost:<port>/<path>`. The verify step
+        sets every named variable to one throwaway key, starts the stack,
+        and expects each URL to answer 401 or 403 without a credential and
+        to answer with `Authorization: Bearer <that key>`.
         '''.toString
     }
 
@@ -594,9 +597,10 @@ class PromptBuilder {
         «ENDIF»
         - the service and every affected caller still compile
         - the test suite still passes on a clean checkout of your patch
-        - the system starts, and a request to the service without a
-          credential answers 401 or 403; REFACTORING-NOTES.md declares the
-          URLs under `## Probes`
+        - the system starts with the declared variables holding one key, a
+          request to the service without a credential answers 401 or 403,
+          and one with that key is answered; REFACTORING-NOTES.md declares
+          the variables and the URLs under `## Probes`
 
         The literature's refactoring for this smell is: «AuthenticationVerdict.REFACTORING».
         '''.toString

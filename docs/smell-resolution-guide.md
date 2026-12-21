@@ -330,9 +330,13 @@ callee that now wants a key one caller does not send is a broken system,
 not a resolved one; `nosecret`, the §3.6 row *Credentials kept in the
 repository* did not rise - §3.1's proposals on this sample each paid for
 their check with a literal key, and this check is what refuses that trade;
-and `probes`, from the host while the patched stack is up: every URL the
-proposal's `REFACTORING-NOTES.md` declares under `## Probes` is requested
-without a credential and has to answer `401` or `403`.
+and `probes`, from the host while the patched stack is up with every
+variable the notes name under `## Probes` set to one throwaway key: every
+declared URL has to answer `401` or `403` without a credential and to
+answer with that key. The second direction exists because the first
+generated proposal passed without it: its stack ran with the accepted set
+empty, so a filter that refused everyone satisfied *refused without a
+credential*.
 
 Useful options:
 
