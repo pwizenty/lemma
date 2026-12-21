@@ -3770,6 +3770,25 @@
             "brokerAddress": "tcp://0.0.0.0:61616",
             "technology": "JMS"
           }
+        },
+        {
+          "name": "CallCredential",
+          "values": {
+            "credentialKind": "apiKey",
+            "headerProperty": "apikey.header",
+            "credentialProperty": "apikey.value",
+            "valueSource": "customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/HeaderRequestInterceptor.java"
+          }
+        },
+        {
+          "name": "RequestAuthentication",
+          "values": {
+            "mechanism": "bearerToken",
+            "filter": "AuthenticationTokenFilter",
+            "headerProperty": "token.header",
+            "scope": "allRequests",
+            "valueSource": "customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
+          }
         }
       ],
       "interfaces": [
@@ -4699,6 +4718,23 @@
             "brokerAddress": "tcp://0.0.0.0:61616",
             "technology": "JMS"
           }
+        },
+        {
+          "name": "CallCredential",
+          "values": {
+            "credentialKind": "apiKey",
+            "headerProperty": "apikey.header",
+            "credentialProperty": "apikey.value",
+            "valueSource": "policy-management-backend/src/main/java/com/lakesidemutual/policymanagement/interfaces/configuration/HeaderRequestInterceptor.java"
+          }
+        },
+        {
+          "name": "RequestAuthentication",
+          "values": {
+            "mechanism": "none",
+            "scope": "allRequests",
+            "valueSource": "policy-management-backend/src/main/java/com/lakesidemutual/policymanagement/interfaces/configuration/WebSecurityConfiguration.java"
+          }
         }
       ],
       "interfaces": [
@@ -5611,6 +5647,32 @@
             "tlsEnabled": "false",
             "valueSource": "customer-management-backend/src/main/resources/application.properties"
           }
+        },
+        {
+          "name": "CallCredential",
+          "values": {
+            "credentialKind": "apiKey",
+            "headerProperty": "apikey.header",
+            "credentialProperty": "apikey.value",
+            "valueSource": "customer-management-backend/src/main/java/com/lakesidemutual/customermanagement/infrastructure/APIKeyRequestInterceptor.java"
+          }
+        },
+        {
+          "name": "CallCredential",
+          "values": {
+            "credentialKind": "apiKey",
+            "headerProperty": "apikey.header",
+            "credentialProperty": "apikey.value",
+            "valueSource": "customer-management-backend/src/main/java/com/lakesidemutual/customermanagement/interfaces/configuration/HeaderRequestInterceptor.java"
+          }
+        },
+        {
+          "name": "RequestAuthentication",
+          "values": {
+            "mechanism": "none",
+            "scope": "allRequests",
+            "valueSource": "customer-management-backend/src/main/java/com/lakesidemutual/customermanagement/interfaces/configuration/WebSecurityConfiguration.java"
+          }
         }
       ],
       "interfaces": [
@@ -6144,6 +6206,17 @@
             "protocol": "http",
             "tlsEnabled": "false",
             "valueSource": "customer-core/src/main/resources/application.properties"
+          }
+        },
+        {
+          "name": "RequestAuthentication",
+          "values": {
+            "mechanism": "apiKey",
+            "filter": "APIKeyAuthFilter",
+            "headerProperty": "apikey.header",
+            "keySetProperty": "apikey.validkeys",
+            "scope": "allRequests",
+            "valueSource": "customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
           }
         }
       ],
