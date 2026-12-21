@@ -104,6 +104,27 @@ class SmellReport {
     }
 
     /**
+     * Write the report of a run that judged all six smells.
+     */
+    def String write(DetectionResult result, CredentialResult credentials,
+        AccessResult access, ExposureResult exposure, AuthenticationResult authentication,
+        AuthorizationResult authorization, ServiceGraph graph, List<String> unmodelled) {
+        this.credentials = credentials
+        this.access = access
+        this.exposure = exposure
+        this.authentication = authentication
+        this.authorization = authorization
+        return write(result, graph, unmodelled)
+    }
+
+    /**
+     * What the authorization detection found, empty for a run that did not
+     * judge it. Its section is left out when it holds nothing, as the
+     * others are.
+     */
+    var AuthorizationResult authorization = new AuthorizationResult
+
+    /**
      * What the request-authentication detection found, empty for a run that
      * did not judge it. Its section is left out when it holds nothing, as
      * the others are.
@@ -146,9 +167,9 @@ class SmellReport {
             # Security smells
 
             Detected in «graph.services.filter[resolved].size» microservice(s) of the selected service models and the models they import.
-            «IF judgedCredentials || judgedAccess || judgedExposure || judgedAuthentication»
+            «IF judgedCredentials || judgedAccess || judgedExposure || judgedAuthentication || judgedAuthorization»
 
-            «smellsJudged» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF»«IF judgedExposure»; the node rows count §3.2, one per node, from the operation model«ENDIF»«IF judgedAuthentication»; the service rows count §3.8, one per service, from the service models«ENDIF».
+            «smellsJudged» smells are judged. *Findings* below counts §3.7, one per channel, from the service models«IF judgedCredentials»; the credential rows count §3.6, one per property and node, from the operation model«ENDIF»«IF judgedAccess»; the operation rows count §3.1, one per operation, from the service models«ENDIF»«IF judgedExposure»; the node rows count §3.2, one per node, from the operation model«ENDIF»«IF judgedAuthentication»; the service rows count §3.8, one per service, from the service models«ENDIF»«IF judgedAuthorization»; the authorization rows count §3.10 over the whole system, from the edge nodes of the operation model and the service models«ENDIF».
             «ENDIF»
 
             | | |
@@ -190,6 +211,13 @@ class SmellReport {
                 | Services whose authentication could not be judged | «authentication.undecided.size» |
                 | Services with no authentication fact | «authentication.unexamined.size» |
                 | Callers not sending what the callee demands | «authentication.mismatches.size» |
+            «ENDIF»
+            «IF judgedAuthorization»
+                | Authorization of the system | «authorization.outcomeWord» |
+                | Services trusting the edge alone | «authorization.findings.map[trusting.size].fold(0, [a, b | a + b])» |
+                | Services checking requests themselves | «authorization.checking.size» |
+                | Edge nodes enforcing authorization | «authorization.enforcingEdges.size» of «authorization.edges.size» |
+                | Services with no authorization fact | «authorization.unexamined.size» |
             «ENDIF»
             «IF !unmodelled.empty»
                 | Deployment nodes deploying no reconstructed microservice | «unmodelled.size» |
@@ -575,6 +603,81 @@ class SmellReport {
 
                 «ENDIF»
             «ENDIF»
+            «IF judgedAuthorization»
+                ## «CentralizedAuthorizationDetector.SMELL»
+
+                «CentralizedAuthorizationDetector.REFERENCE». The application handles authorization only centrally, typically at the edge, while the microservices behind it enact no authorization control of their own: they trust the gateway on its identity alone - the confused deputy - and the edge is the one point whose compromise compromises all of them. Suggested refactoring: **«CentralizedAuthorizationDetector.REFACTORING»** - token-based authorization enforced by each microservice, with a dedicated authorization server as the issuer. Central issuing is part of the cure; central-only enforcement is the smell.
+
+                Judged once, over both models: what each gateway or reverse proxy enforces (`EdgeAuthorization`, read from the edge's own configuration) against whether each service checks requests itself (`RequestAuthentication`, the fact §3.8 reads; a service that introspects a token at an authority still checks). Where no edge enforces, nothing is central, and a service that checks nothing is §3.8's and §3.1's finding rather than this one. An edge whose configuration the repository does not hold withholds the verdict.
+
+                «IF authorization.findings.empty»
+                    No finding: the system's authorization is **«authorization.outcomeWord»**«IF authorization.verdict !== null» - «authorization.verdict.reason»«ENDIF».«IF !authorization.unexamined.empty» «authorization.unexamined.size» service(s) carry no authentication fact at all, so nothing was judged for them.«ENDIF»
+
+                «ELSE»
+                    «FOR finding : authorization.findings»
+                        The system's authorization is **«authorization.outcomeWord»**: «finding.reason».
+
+                        | Edge enforcing | Services trusting it alone | Services checking themselves |
+                        |---|---|---|
+                        | «finding.enforcingEdges.join(", ")» | «finding.trusting.join(", ")» | «IF finding.checking.empty»none«ELSE»«finding.checking.join(", ")»«ENDIF» |
+
+                        ### What has to change
+
+                        1 finding, 1 cause. The cause is the system: each service that trusts the edge alone verifies the token itself, with the same issuer the edge trusts, and the edge keeps its check as a first line rather than the only one.
+
+                        - **«finding.rootCauseLabel ?: finding.rootCauseId»** (`«finding.rootCauseId»`) - «finding.trusting.size» service(s) trusting the edge alone
+
+                        ### Evidence, as the models state it
+
+                        «FOR item : finding.evidence»
+                            - `«item»`
+                        «ENDFOR»
+
+                    «ENDFOR»
+                «ENDIF»
+                «IF !authorization.edges.empty»
+                    ### The edge
+
+                    «FOR entry : authorization.edges»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authorization.checking.empty»
+                    ### Checking requests themselves
+
+                    «FOR entry : authorization.checking»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authorization.trusting.empty && authorization.findings.empty»
+                    ### Checking nothing themselves
+
+                    Not counted here: no edge enforces authorization in front of these services, so nothing is central. What they do not check, §3.8 reports as unauthenticated traffic and §3.1 as operations anyone may invoke.
+
+                    «FOR entry : authorization.trusting»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authorization.undecided.empty»
+                    ### Could not be judged
+
+                    «FOR entry : authorization.undecided»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+                «IF !authorization.unexamined.empty»
+                    ### No authorization fact at all
+
+                    «FOR entry : authorization.unexamined»
+                        - «entry»
+                    «ENDFOR»
+
+                «ENDIF»
+            «ENDIF»
             «IF !unmodelled.empty»
                 ## Potential unmodelled clients
 
@@ -634,12 +737,20 @@ class SmellReport {
     }
 
     /**
+     * Whether the authorization detection ran at all, by the same rule.
+     */
+    private def boolean judgedAuthorization() {
+        return authorization.judged
+    }
+
+    /**
      * How many smells the run judged, as a word: the channel rule always,
      * the others where they ran.
      */
     private def String smellsJudged() {
         val count = 1 + (if (judgedCredentials) 1 else 0) + (if (judgedAccess) 1 else 0)
             + (if (judgedExposure) 1 else 0) + (if (judgedAuthentication) 1 else 0)
-        return #["One", "Two", "Three", "Four", "Five"].get(count - 1)
+            + (if (judgedAuthorization) 1 else 0)
+        return #["One", "Two", "Three", "Four", "Five", "Six"].get(count - 1)
     }
 }

@@ -9,6 +9,8 @@ import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
+import de.fhdo.lemma.servicedsl.smells.AuthorizationResult
+import de.fhdo.lemma.servicedsl.smells.CentralizedAuthorizationDetector
 import de.fhdo.lemma.servicedsl.smells.UnauthenticatedTrafficDetector
 import de.fhdo.lemma.servicedsl.smells.ExposureResult
 import de.fhdo.lemma.servicedsl.smells.PubliclyAccessibleDetector
@@ -122,15 +124,18 @@ class SmellDetectionCli {
         // The request-authentication facts sit on the services, beside the
         // connectors the channel rule read.
         val authentication = new UnauthenticatedTrafficDetector().detect(graph)
+        // Where the decisions are taken, over the whole system.
+        val authorization = new CentralizedAuthorizationDetector().detect(graph, deployment)
 
         if (reportFile !== null) {
             val report = new SmellReport().write(result, credentials, access, exposure,
-                authentication, graph, unmodelled)
+                authentication, authorization, graph, unmodelled)
             Files.write(Paths.get(reportFile), report.getBytes(StandardCharsets.UTF_8))
             println('''Report written to «reportFile».''')
         }
         if (!quiet) {
-            print(summary(result, credentials, access, exposure, authentication, models.size))
+            print(summary(result, credentials, access, exposure, authentication, authorization,
+                models.size))
             if (!unmodelled.empty) {
                 println('''
                 «unmodelled.size» deployment node(s) deploy no reconstructed microservice, so no channel of theirs was judged:''')
@@ -142,7 +147,8 @@ class SmellDetectionCli {
             System.exit(EXIT_NOTHING_READ)
         }
         if (!result.findings.empty || !credentials.findings.empty || !access.findings.empty
-            || !exposure.findings.empty || !authentication.findings.empty) {
+            || !exposure.findings.empty || !authentication.findings.empty
+            || !authorization.findings.empty) {
             System.exit(EXIT_FINDINGS)
         }
     }
@@ -179,7 +185,7 @@ class SmellDetectionCli {
      */
     private def static String summary(DetectionResult result,
         CredentialResult credentials, AccessResult access, ExposureResult exposure,
-        AuthenticationResult authentication, int models) {
+        AuthenticationResult authentication, AuthorizationResult authorization, int models) {
         return '''
         «models» model(s) read.
 
@@ -256,6 +262,19 @@ class SmellDetectionCli {
             authentication.mismatches.size» caller(s) not sending what the callee demands.
         «FOR finding : authentication.findings»
             «finding.service» (missing: «finding.missingHalf»)
+                «finding.reason»
+        «ENDFOR»
+
+        «CentralizedAuthorizationDetector.SMELL»
+        «CentralizedAuthorizationDetector.REFERENCE»
+
+        The system's authorization is «authorization.outcomeWord»: «
+            authorization.enforcingEdges.size» of «authorization.edges.size» edge node(s) enforcing, «
+            authorization.checking.size» service(s) checking themselves, «
+            authorization.trusting.size» checking nothing, «
+            authorization.unexamined.size» with no authorization fact.
+        «FOR finding : authorization.findings»
+            «finding.rootCauseId»: «finding.trusting.join(", ")» trust «finding.enforcingEdges.join(", ")» alone
                 «finding.reason»
         «ENDFOR»
         «IF !result.undecided.empty»

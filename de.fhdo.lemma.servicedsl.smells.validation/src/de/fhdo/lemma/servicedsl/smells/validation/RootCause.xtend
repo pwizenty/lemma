@@ -27,6 +27,7 @@ class RootCause {
     public static val KIND_ACCESS = "access"
     public static val KIND_EXPOSURE = "exposure"
     public static val KIND_AUTHENTICATION = "authentication"
+    public static val KIND_AUTHORIZATION = "authorization"
 
     static val UNKNOWN = "<unknown>"
 
@@ -175,6 +176,23 @@ class RootCause {
         val name = if (service.nullOrEmpty) UNKNOWN else service
         return new RootCause(KIND_AUTHENTICATION, '''«KIND_AUTHENTICATION»:«name»'''.toString,
             '''the request authentication of «name»'''.toString)
+    }
+
+    /**
+     * The one cause behind a system that enforces authorization at the edge
+     * alone: ``authorization:system``.
+     *
+     * Not keyed by a service, because the refactoring - Use Decentralized
+     * Authorization - is one architectural change: eleven services trusting
+     * one gateway are one problem, and reporting it eleven times would make
+     * it look eleven times worse than §3.7's eleven channels, which really
+     * are eleven pieces of work.
+     *
+     * @return the cause
+     */
+    static def RootCause ofAuthorization() {
+        return new RootCause(KIND_AUTHORIZATION, '''«KIND_AUTHORIZATION»:system'''.toString,
+            "the authorization enforcement of the system")
     }
 
     override equals(Object other) {

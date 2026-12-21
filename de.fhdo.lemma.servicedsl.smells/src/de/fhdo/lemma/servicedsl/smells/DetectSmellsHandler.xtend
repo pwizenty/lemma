@@ -81,16 +81,19 @@ class DetectSmellsHandler extends AbstractHandler {
             val exposure = new PubliclyAccessibleDetector().detect(deployment)
             // The request-authentication facts sit on the services.
             val authentication = new UnauthenticatedTrafficDetector().detect(graph)
+            // Where the decisions are taken, over the whole system.
+            val authorization = new CentralizedAuthorizationDetector().detect(graph, deployment)
 
             val report = new SmellReport().write(result, credentials, access, exposure,
-                authentication, graph, emptyList)
+                authentication, authorization, graph, emptyList)
             val target = java.nio.file.Path.of(files.head.location.toFile.parent,
                 '''«baseName(files.head.name)»«REPORT_SUFFIX».«REPORT_EXTENSION»'''.toString)
             Files.write(target, report.getBytes(StandardCharsets.UTF_8))
 
             val written = refresh(files.head, target.fileName.toString)
             written.open
-            report(shell, result, credentials, access, exposure, authentication, target.fileName.toString)
+            report(shell, result, credentials, access, exposure, authentication, authorization,
+                target.fileName.toString)
         } catch (Exception exception) {
             MessageDialog.openError(shell, TITLE,
                 '''Nothing was detected: «exception.message»''')
@@ -149,13 +152,14 @@ class DetectSmellsHandler extends AbstractHandler {
 
     private def void report(org.eclipse.swt.widgets.Shell shell, DetectionResult result,
         CredentialResult credentials, AccessResult access, ExposureResult exposure,
-        AuthenticationResult authentication, String file) {
+        AuthenticationResult authentication, AuthorizationResult authorization, String file) {
         val summary = '''
             «result.findings.size» finding(s) of «NonSecuredCommunicationDetector.SMELL».
             «credentials.findings.size» finding(s) of «HardcodedSecretsDetector.SMELL».
             «access.findings.size» finding(s) of «InsufficientAccessControlDetector.SMELL».
             «exposure.findings.size» finding(s) of «PubliclyAccessibleDetector.SMELL».
             «authentication.findings.size» finding(s) of «UnauthenticatedTrafficDetector.SMELL».
+            «authorization.findings.size» finding(s) of «CentralizedAuthorizationDetector.SMELL»: the system's authorization is «authorization.outcomeWord».
 
             «result.secured.size» channel(s) judged protected.
             «result.undecided.size» channel(s) could not be judged from the facts in the models.
