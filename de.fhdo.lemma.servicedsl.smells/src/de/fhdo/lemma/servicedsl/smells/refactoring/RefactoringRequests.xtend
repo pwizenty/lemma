@@ -2,6 +2,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
+import de.fhdo.lemma.servicedsl.smells.AuthorizationResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.ExposureResult
@@ -144,6 +145,28 @@ class RefactoringRequests {
             }
             requests.add(request)
         }
+        return requests
+    }
+
+    /**
+     * One request for the system's authorization, or none where it is not
+     * centralized: the refactoring is one architectural change for every
+     * delegating service and the authority together.
+     */
+    static def List<RefactoringRequest> ofAuthorization(AuthorizationResult result,
+        String sourceRoot, String skill) {
+        val requests = <RefactoringRequest>newLinkedList
+        val finding = result.findings.head
+        if (finding === null) {
+            return requests
+        }
+        val request = new RefactoringRequest
+        request.rootCauseId = finding.rootCauseId
+        request.rootCauseLabel = finding.rootCauseLabel ?: finding.rootCauseId
+        request.authorization.add(finding)
+        request.sourceRoot = sourceRoot
+        request.skill = skill
+        requests.add(request)
         return requests
     }
 

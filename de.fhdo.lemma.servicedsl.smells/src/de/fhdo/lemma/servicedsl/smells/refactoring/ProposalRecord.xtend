@@ -76,6 +76,11 @@ class ProposalRecord {
         missingHalf   «request.authentication.head.missingHalf ?: "<unrecorded>"» (judged from the facts)
         transport     «request.authentication.head.transportCauseId ?: "<unrecorded>"» (§3.7's cause for the same service)
         «ENDIF»
+        «IF request.forAuthorization»
+        smell         «de.fhdo.lemma.servicedsl.smells.validation.AuthorizationVerdict.SMELL»
+        trusting      «request.authorization.head.trusting.join(", ")» (judged from the facts)
+        edge          «request.authorization.head.enforcingEdges.join(", ")»
+        «ENDIF»
         skill         «request.skill» (copied verbatim as skill.md)
         target        «request.sourceRoot»
         base          «request.base ?: "<unrecorded>"»

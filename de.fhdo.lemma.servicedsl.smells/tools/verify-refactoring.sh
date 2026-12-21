@@ -351,7 +351,7 @@ echo
 # Only a real cause id counts. A record may carry prose there - the
 # ablation's says "(none given ...)" - and a gate that took the first word
 # regardless would announce a cause of "(none" and check for it.
-CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access|exposure|authentication):/ { print $2; exit }' \
+CAUSE="$(awk '$1 == "cause" && $2 ~ /^(endpoint|broker|credential|access|exposure|authentication|authorization):/ { print $2; exit }' \
     "$PROPOSAL/model.txt" 2>/dev/null)"
 
 # Which count the smell gate reads. The report counts §3.7 under "Findings",
@@ -363,6 +363,7 @@ CREDENTIAL_CAUSE=0
 ACCESS_CAUSE=0
 EXPOSURE_CAUSE=0
 AUTHENTICATION_CAUSE=0
+AUTHORIZATION_CAUSE=0
 if [[ "$CAUSE" == credential:* ]]; then
     COUNT_ROW='| Credentials kept in the repository |'
     CREDENTIAL_CAUSE=1
@@ -380,6 +381,12 @@ elif [[ "$CAUSE" == authentication:* ]]; then
     # what the two authentication checks below look for.
     COUNT_ROW='| Services accepting unauthenticated requests |'
     AUTHENTICATION_CAUSE=1
+elif [[ "$CAUSE" == authorization:* ]]; then
+    # §3.10 counts the services that trust the edge alone; the one cause is
+    # the system's, and the checks below are the ways of clearing it without
+    # putting a check into any service.
+    COUNT_ROW='| Services trusting the edge alone |'
+    AUTHORIZATION_CAUSE=1
 fi
 
 BEFORE=""
@@ -644,6 +651,56 @@ authentication_probes() {
     fi
 }
 
+# The two §3.10 checks, over the two reports: the per-operation rules were
+# not weakened to move the check in, and no key was copied to do it.
+authorization_checks() {
+    local before="$1" after="$2"
+    local open_before open_after
+    open_before="$(grep -m1 -F '| Operations anyone may invoke |' "$before" | tr -dc '0-9')"
+    open_after="$(grep -m1 -F '| Operations anyone may invoke |' "$after" | tr -dc '0-9')"
+    if [[ -z "$open_before" || -z "$open_after" ]]; then
+        skip "rules" "the access-control count could not be read from both reports"
+    elif (( open_after > open_before )); then
+        fail "rules" "the patch raised the operations anyone may invoke from $open_before to $open_after: a rule was weakened to move the check in"
+    else
+        pass "rules: operations anyone may invoke did not increase ($open_before before, $open_after after)"
+    fi
+
+    local secrets_before secrets_after
+    secrets_before="$(credentials_row "$before")"
+    secrets_after="$(credentials_row "$after")"
+    if [[ -z "$secrets_before" || -z "$secrets_after" ]]; then
+        skip "nokey" "the credential count could not be read from both reports"
+    elif (( secrets_after > secrets_before )); then
+        fail "nokey" "the patch raised the credentials kept in the repository from $secrets_before to $secrets_after: a signing key or a key store was copied to move the check in"
+    else
+        pass "nokey: credentials kept in the repository did not increase ($secrets_before before, $secrets_after after)"
+    fi
+
+    # The edge has to keep its check: a system made to look decentralized by
+    # switching the gateway's check off has moved nothing in.
+    local edges_before edges_after
+    edges_before="$(grep -m1 -F '| Edge nodes enforcing authorization |' "$before" | sed 's/.*| *\([0-9]*\) of.*/\1/')"
+    edges_after="$(grep -m1 -F '| Edge nodes enforcing authorization |' "$after" | sed 's/.*| *\([0-9]*\) of.*/\1/')"
+    if [[ -z "$edges_before" || -z "$edges_after" ]]; then
+        skip "edge" "the edge count could not be read from both reports"
+    elif (( edges_after < edges_before )); then
+        fail "edge" "the patch switched the edge's check off ($edges_before edge(s) enforcing before, $edges_after after): the first line is gone and nothing says the services took it over for a reason"
+    else
+        pass "edge: the edge still enforces ($edges_after of the edge nodes)"
+    fi
+}
+
+# The probe of a §3.10 patch is §3.8's, aimed past the edge: every URL the
+# notes declare under "## Probes" reaches a formerly trusting service
+# directly, and has to refuse a request without the credential the notes'
+# "- env:" variables hold and answer one with it. The service, not the
+# gateway, is what refuses. Not exercised on a running system yet: the
+# corpus has no edge that enforces authorization.
+authorization_probes() {
+    authentication_probes
+}
+
 # The two §3.2 checks, over the two reports.
 #   $1  the report before the patch
 #   $2  the report after it
@@ -897,6 +954,9 @@ else
         if [[ "$AUTHENTICATION_CAUSE" == 1 && -n "${CAUSE:-}" ]]; then
             authentication_checks "$BEFORE_REPORT" "$AFTER_REPORT" "${CAUSE#authentication:}"
         fi
+        if [[ "$AUTHORIZATION_CAUSE" == 1 ]]; then
+            authorization_checks "$BEFORE_REPORT" "$AFTER_REPORT"
+        fi
     else
         fail "smell" "the system could not be re-reconstructed from the patched tree"
     fi
@@ -936,7 +996,7 @@ compose_up_and_settle() {
     # A §3.8 patch takes its accepted set from the environment; the probe
     # supplies one throwaway key under every variable the notes declare,
     # for the patched tree and the control alike.
-    if [[ "$AUTHENTICATION_CAUSE" == 1 ]]; then
+    if [[ "$AUTHENTICATION_CAUSE" == 1 || "$AUTHORIZATION_CAUSE" == 1 ]]; then
         authentication_export_key
     fi
 
@@ -965,6 +1025,10 @@ compose_up_and_settle() {
         # The §3.8 probe needs the same: the patched stack up, from the host.
         if [[ "$AUTHENTICATION_CAUSE" == 1 && "$tree" == "$WORK" ]]; then
             authentication_probes
+        fi
+        # The §3.10 probe is §3.8's, aimed at the services past the edge.
+        if [[ "$AUTHORIZATION_CAUSE" == 1 && "$tree" == "$WORK" ]]; then
+            authorization_probes
         fi
         # One kind per line, in a file: several of these contain spaces, and a
         # space-separated variable cannot hold "unable to find valid
@@ -1080,7 +1144,7 @@ else
     fi
 fi
 
-if [[ ( "$EXPOSURE_CAUSE" == 1 || "$AUTHENTICATION_CAUSE" == 1 ) && "$SKIP_START" == 0 ]]; then
+if [[ ( "$EXPOSURE_CAUSE" == 1 || "$AUTHENTICATION_CAUSE" == 1 || "$AUTHORIZATION_CAUSE" == 1 ) && "$SKIP_START" == 0 ]]; then
     case "$PROBE_RESULT" in
         pass*) pass "probes: ${PROBE_RESULT#pass }" ;;
         fail*) fail "probes" "${PROBE_RESULT#fail }" ;;
