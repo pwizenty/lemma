@@ -105,6 +105,13 @@
 #                   reads the logs for unreachable peers (default: 25). Long
 #                   enough that a client retrying its way through a starting
 #                   broker has finished retrying; a slower machine wants more.
+#   LEMMA_BUILD_JAVA_HOME
+#                   The JDK the system under test is built and tested with:
+#                   JAVA_HOME for its Maven wrapper or --build-command. Unset,
+#                   the wrapper takes the PATH's. The LEMMA tools need a JDK
+#                   as new as the Eclipse bundles (25); Lakeside Mutual
+#                   declares Java 21 and its tests fail under 25, where Byte
+#                   Buddy refuses the class files and every mock errors.
 set -uo pipefail
 
 BUNDLE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -180,11 +187,21 @@ skip() { SKIPPED+=("$1: $2"); printf '  SKIP  %s (%s)\n' "$1" "$2"; }
 # once, from the root of the tree, and its exit status decides.
 BUILD_NOTHING=250
 
+# Runs "$@" with the system's JDK where one is named (see the header); the
+# tools' JDK stays what it is for everything else.
+with_build_jdk() {
+    if [[ -n "${LEMMA_BUILD_JAVA_HOME:-}" ]]; then
+        JAVA_HOME="$LEMMA_BUILD_JAVA_HOME" "$@"
+    else
+        "$@"
+    fi
+}
+
 build_all() {
     local tree="$1" log="$2"
 
     if [[ -n "$BUILD_COMMAND" ]]; then
-        if (cd "$tree" && bash -c "$BUILD_COMMAND") >> "$log" 2>&1; then
+        if (cd "$tree" && with_build_jdk bash -c "$BUILD_COMMAND") >> "$log" 2>&1; then
             return 0
         fi
         echo "FAILED: $BUILD_COMMAND" >> "$log"
@@ -198,7 +215,7 @@ build_all() {
         local project
         project="$(dirname "$wrapper")"
         projects=$((projects + 1))
-        if ! (cd "$project" && ./mvnw -q -DskipTests=false test) >> "$log" 2>&1; then
+        if ! (cd "$project" && with_build_jdk ./mvnw -q -DskipTests=false test) >> "$log" 2>&1; then
             echo "FAILED: ${project#$tree/}" >> "$log"
             failures=$((failures + 1))
         fi
@@ -688,7 +705,7 @@ if git -C "$SOURCE" worktree add --detach "$WORK" "$BASE" > /dev/null 2>&1 \
         # the clean one: the clean gate measured it. Passed on the clean
         # gate's verdict rather than skipped, because a skip reads as "not
         # measured" and this was - every §3.1 patch is of this kind.
-        if printf '%s\n' "${PASSED[@]}" | grep -q '^clean'; then
+        if printf '%s\n' ${PASSED[@]+"${PASSED[@]}"} | grep -q '^clean'; then
             pass "inplace: no key material to generate, so the clean build is the build in place"
         else
             skip "inplace" "no key-material command and none found in the patch, and the clean gate did not pass, so there is nothing further to measure"
