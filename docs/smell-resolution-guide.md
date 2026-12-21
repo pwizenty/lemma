@@ -1,17 +1,21 @@
 # Resolving security smells
 
-How to detect three security smells of Ponce et al. (2022) in LEMMA models -
+How to detect four security smells of Ponce et al. (2022) in LEMMA models -
 **§3.7, Non-Secured Service-to-Service Communications** and **§3.1,
 Insufficient access control** in the service models, **§3.6, Hardcoded
-Secrets** in the operation model - propose a refactoring for a finding, and
-decide whether the refactoring worked — from the Eclipse editor or from a
-shell.
+Secrets** and **§3.2, Publicly accessible microservices** in the operation
+model - propose a refactoring for a finding, and decide whether the
+refactoring worked — from the Eclipse editor or from a shell.
 
 Measured end to end on Lakeside Mutual: §3.7 **9 findings → 0**, with the
 system still running; §3.6 **12 credentials in the repository → 0** over
 three generated proposals, each passing all five gates; §3.1 **18 operations
 anyone may invoke → 0** over two generated proposals, each REPAIR COMPLETE on
-six gates (MRF `validation/2026-12-16-access-control/`).
+six gates (MRF `validation/2026-12-16-access-control/`); §3.2 **6 nodes
+reachable from outside → 0** over two generated proposals, the first REPAIR
+COMPLETE on the gates as built and `400` on every route, the second REPAIR
+COMPLETE on the route probe that measured it and on a live probe (MRF
+`validation/2026-12-17-public-exposure/`).
 
 ## What this does, and what it does not
 
@@ -121,6 +125,24 @@ record (`keepOpen` in `model.txt`), the skill is
 `resolve-insufficient-access-control`, and the verification diffs the
 whitelist against it. One proposal handles one service's chain.
 
+A §3.2 finding shows in the `.operation` editor as a warning on the
+**`NodeExposure` aspect** of a node that is reachable from outside the
+deployment and is not its entry point (`PubliclyAccessibleValidator`,
+reading the node's `NodeExposure`, `NodeRole` and `PublishedPort`
+aspects). Its `Ctrl+1` entry is *"Propose routing the deployment's published
+ports through a gateway, starting with the published ports of
+CustomerCoreContainer (AI — review required)"*. Before anything runs a
+dialog lists **every reachable node of the deployment** with a checkbox:
+tick the ones that may stay published on `127.0.0.1` - a development
+convenience the detection lists rather than reports - and everything
+unticked goes behind the gateway. The answer goes into the request and the
+record (`keepOnHost` in `model.txt`), the skill is
+`resolve-publicly-accessible-microservices`, and the verification diffs the
+nodes reachable from the host against it. **One proposal handles the whole
+deployment**, because the refactoring - Add an API Gateway - is one change:
+unpublishing a backend only works when whatever reached it from outside now
+reaches it through the gateway.
+
 ## A4. Invoke it
 
 `Ctrl+1` on a warned line offers, for example:
@@ -212,7 +234,10 @@ For a §3.6 finding the skill is
 `credential:<kind>` cause instead of a channel. For a §3.1 finding it is
 `lemma-smell-refactoring:resolve-insufficient-access-control`, the cause is
 `access:<Service>`, and the request carries a *To stay open* list - empty
-means close everything.
+means close everything. For a §3.2 finding it is
+`lemma-smell-refactoring:resolve-publicly-accessible-microservices`, the
+cause is `exposure:<Node>`, the request carries every reachable node of the
+deployment and a *To stay reachable from the host* list.
 
 Two traps worth knowing before you read `result.json`:
 
@@ -261,6 +286,23 @@ the patch that was not before unless the record's `keepOpen` names it; and
 `readable`, the service's chain still reconstructs as rules rather than as
 `unresolved` - a chain rewritten into a helper method makes the cause neither
 gone nor present.
+
+For a §3.2 cause two checks run inside the `smell` gate and two probes
+inside the `starts` gate: `onhost`, no node is listed as reachable from the
+host alone after the patch that was not before unless the record's
+`keepOnHost` names it - a backend moved from `0.0.0.0` to `127.0.0.1` is a
+door moved, not closed; `nodes`, the deployment judged for exposure has as
+many nodes as before - a service deleted from the Compose file is a finding
+gone and a service gone; and `probes`, from the host while the patched
+stack is up: an entry point answers, every `http://localhost:<port>/<prefix>/`
+route the proposal's `REFACTORING-NOTES.md` declares answers with something
+other than Tomcat's `400` or nginx's `502`, and a port the baseline reported
+as published refuses a connection. The route check exists because the first
+generated proposal passed without it: the gateway answered, every backend
+port was shut, and every route returned `400` - a `proxy_set_header` inside
+an nginx `location` had discarded the `server`'s `Host`. The last is the
+negative direction, and the one that proves the patch did what the model
+says; the middle one is what proves anything is behind the door.
 
 Useful options:
 
@@ -313,7 +355,8 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 
 ## Known limits
 
-- **Only §3.7, §3.6 and §3.1.** The other seven smells of the paper have no detection.
+- **Only §3.7, §3.6, §3.1 and §3.2.** The other six smells of the paper have no detection.
+- **§3.2 judges the Compose deployment only.** Kubernetes manifests are not read, and the report cannot tell two Compose files apart: Lakeside Mutual's one reverse proxy belongs to a demonstration file, not to the system's deployment, so *has an entry point* is a statement about the models and the skill checks what the proxy actually fronts.
 - **Only application-level configuration.** A service-mesh refactoring is
   excluded because MRF does not read Kubernetes manifests, so it could not be
   verified.

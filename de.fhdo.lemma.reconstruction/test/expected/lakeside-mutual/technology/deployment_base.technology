@@ -96,5 +96,40 @@ technology DeploymentBase {
             string hasDefault;
             string profile;
         }
+
+        // What a node publishes outside the deployment, and what it is for.
+        // The facts for Publicly accessible microservices, §3.2 of Ponce et
+        // al. (2022), read by key from the node's Compose service: ports: is
+        // bound on the host, expose: is reachable from the other containers
+        // only, and neither is a fact of the file too. One summary per node,
+        // so a node that maps no port says internal rather than nothing;
+        // unresolved where the file cannot say which ports are published
+        // (network_mode: host).
+        aspect NodeExposure<singleval> for containers, infrastructure {
+            string exposure;
+            string networks;
+            string networkMode;
+        }
+
+        // What the node is for, read from its Compose service name and image:
+        // gateway, reverseProxy, monitoring, registry, configuration, broker,
+        // frontend or unclassified. A published port on a gateway is the
+        // refactoring the paper prescribes; on anything else it is the smell,
+        // and this is the fact that tells the two apart.
+        aspect NodeRole<singleval> for containers, infrastructure {
+            string role;
+        }
+
+        // One port mapping of the node, as the Compose file writes it. The
+        // host port and the interface are absent where the file writes none:
+        // the default is Docker's, and the rule treats absence as every
+        // interface. Not <singleval>: a node maps several ports.
+        aspect PublishedPort for containers, infrastructure {
+            string containerPort;
+            string publishedPort;
+            string bindAddress;
+            string protocol;
+            string exposure;
+        }
     }
 }

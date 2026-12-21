@@ -1,8 +1,10 @@
 package de.fhdo.lemma.operationdsl.ui.quickfix
 
 import de.fhdo.lemma.operation.ImportedOperationAspect
+import de.fhdo.lemma.operation.OperationNode
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequest
 import de.fhdo.lemma.servicedsl.smells.validation.HardcodedSecretsValidator
+import de.fhdo.lemma.servicedsl.smells.validation.PubliclyAccessibleValidator
 import de.fhdo.lemma.ui.quickfix.ProposeRefactoringJob
 import de.fhdo.lemma.ui.quickfix.ServiceDslQuickfixProvider
 import de.fhdo.lemma.ui.quickfix.SmellRefactoringPreferences
@@ -37,6 +39,7 @@ import org.eclipse.xtext.validation.Issue
  */
 class OperationDslQuickfixProvider extends ServiceDslQuickfixProvider {
     static val SECRETS_SKILL = "lemma-smell-refactoring:resolve-hardcoded-secrets"
+    static val EXPOSURE_SKILL = "lemma-smell-refactoring:resolve-publicly-accessible-microservices"
 
     /**
      * Propose moving every credential of the warned store out of the
@@ -93,6 +96,67 @@ written to disk for you to review.''',
                 request.credentials.addAll(cause.findings)
                 request.otherCauses.addAll(causes.filter[it !== cause].map[label])
                 // Off the UI thread: a proposal takes minutes.
+                new ProposeRefactoringJob(request,
+                    SmellRefactoringPreferences.recordRoot).schedule
+            ])
+    }
+
+    /**
+     * Propose routing every node reachable from outside through a gateway.
+     *
+     * One proposal for the whole deployment rather than one per node: the
+     * refactoring is one architectural change, and unpublishing a backend
+     * only works when whatever reached it from outside now reaches it
+     * through the gateway. The one decision the toolchain does not make is
+     * asked first: which of the reported nodes are to stay reachable from
+     * the host, on the loopback interface alone.
+     */
+    @Fix(PubliclyAccessibleValidator.PUBLICLY_ACCESSIBLE)
+    def void proposeGateway(Issue issue, IssueResolutionAcceptor acceptor) {
+        val causeLabel = issue.dataAt(PubliclyAccessibleValidator.DATA_ROOT_CAUSE_LABEL)
+            ?: "the published ports of this node"
+        val causeId = issue.dataAt(PubliclyAccessibleValidator.DATA_ROOT_CAUSE_ID)
+        if (causeId === null) {
+            return
+        }
+
+        acceptor.accept(issue,
+            '''Propose routing the deployment's published ports through a gateway, starting with «causeLabel» (AI — review required)''',
+            '''Lists every node of the deployment that is reachable from outside and
+asks which are to stay reachable from the host, then asks an AI to write a
+patch that routes everything else through the deployment's gateway - adding
+one where there is none - and unpublishes the rest. Nothing is applied: the
+patch is produced in a throwaway worktree and written to disk for you to
+review.''',
+            null,
+            [ element, context |
+                val aspect = if (element instanceof ImportedOperationAspect) element else null
+                val sourceRoot = SmellRefactoringPreferences.sourceRoot
+                if (sourceRoot.nullOrEmpty) {
+                    askForTheSourceRoot
+                    return
+                }
+
+                val findings = ExposureFindings.of(aspect)
+                if (findings.empty) {
+                    throw new IllegalStateException(
+                        "The node this warning marks could not be read back from the model.")
+                }
+
+                val shell = org.eclipse.ui.PlatformUI.workbench?.activeWorkbenchWindow?.shell
+                val dialog = new PublishedNodesDialog(shell, findings)
+                if (dialog.open != Window.OK) {
+                    return
+                }
+
+                val request = new RefactoringRequest
+                request.rootCauseId = findings.head.rootCauseId ?: causeId
+                request.rootCauseLabel = findings.head.rootCauseLabel ?: causeLabel
+                request.sourceRoot = sourceRoot
+                request.skill = EXPOSURE_SKILL
+                request.cliCommand = SmellRefactoringPreferences.cliCommand
+                request.exposure.addAll(findings)
+                request.keepOnHost.addAll(dialog.chosen)
                 new ProposeRefactoringJob(request,
                     SmellRefactoringPreferences.recordRoot).schedule
             ])

@@ -3,6 +3,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
 
 /**
  * Turns a [[RefactoringRequest]] into the two texts a proposer is given.
@@ -80,7 +81,56 @@ class PromptBuilder {
         if (request !== null && request.forAccess) {
             return accessConstraints
         }
+        if (request !== null && request.forExposure) {
+            return exposureConstraints
+        }
         return constraints
+    }
+
+    /**
+     * The invariant constraints of a §3.2 proposal.
+     *
+     * The one this smell adds is about the second door: a backend
+     * unpublished in docker-compose.yml and republished in an override file,
+     * or run in the host's network, clears nothing, and the verifying
+     * toolchain re-reconstructs every Compose file in the tree. The rest is
+     * what keeps the gateway honest - it routes, it does not merely forward
+     * every port - and what keeps the deployment whole, because the start
+     * gate brings the stack up and probes both directions.
+     */
+    static def String exposureConstraints() {
+        return '''
+        You are resolving a security smell in a microservice system, inside a
+        throwaway git worktree. Hard constraints, which override anything else:
+
+        - Change the Compose deployment, the gateway's configuration and
+          application-level configuration only. Never Kubernetes manifests,
+          never a service mesh: the verifying toolchain reads the Compose
+          files and nothing else of the deployment.
+        - Never leave a reported node reachable from outside by another
+          route: no second Compose file that publishes it, no override file,
+          no network_mode: host, no port published on 0.0.0.0 under another
+          name. The verifying toolchain re-reconstructs every Compose file in
+          the tree.
+        - Never publish a node the request names as to stay reachable from
+          the host on anything but 127.0.0.1.
+        - Never resolve a finding by deleting the node from the deployment.
+          The verifying toolchain counts the nodes before and after.
+        - Never unpublish the gateway itself, and never unpublish a port that
+          a client outside the deployment needs without routing it through
+          the gateway - a frontend's calls to the backends included.
+        - Never edit a .services, .data or .operation file. They are
+          reconstructed output, not input.
+        - Never disable a test or weaken an assertion.
+        - The test suite must still pass on a CLEAN CHECKOUT of your patch.
+        - Stay inside this worktree.
+
+        Work autonomously. Do not ask questions; make the reasonable choice and
+        record it in REFACTORING-NOTES.md at the repository root, listing what
+        you changed, which nodes you unpublished and where each is now
+        reached, which you kept on the host and why the request allowed it,
+        and anything you could not verify.
+        '''.toString
     }
 
     /**
@@ -193,6 +243,9 @@ class PromptBuilder {
         }
         if (request.forAccess) {
             return accessRequest(request)
+        }
+        if (request.forExposure) {
+            return exposureRequest(request)
         }
         val first = request.findings.head
         return '''
@@ -388,6 +441,88 @@ class PromptBuilder {
           answers as before
 
         The literature's refactoring for this smell is: «AccessVerdict.REFACTORING».
+        '''.toString
+    }
+
+    /**
+     * A §3.2 request: every node reachable from outside the deployment,
+     * which of them are to stay reachable from the host, and the one
+     * change that resolves all of them.
+     */
+    private static def String exposureRequest(RefactoringRequest request) {
+        return '''
+        Use the skill «request.skill».
+
+        ## Finding
+
+        Security smell: «ExposureVerdict.SMELL» («ExposureVerdict.REFERENCE»).
+
+        «request.exposure.size» node(s) of this deployment are reachable from
+        outside it and are not its entry point. The request is raised for
+        **«request.rootCauseLabel»** and carries every reachable node, because
+        the refactoring is one change for the deployment: exactly one
+        component reachable from outside, everything else only through it.
+
+        ## The facts, as the reconstructed LEMMA operation model states them
+
+        «FOR finding : request.exposure»
+        **«finding.node»** («finding.role»«IF !finding.deploys.empty», deploys «finding.deploys.join(", ")»«ENDIF»): «finding.ports.join(", ")»
+        «IF !finding.reason.nullOrEmpty»
+        Judged: «finding.reason»
+        «ENDIF»
+        «FOR item : finding.evidence»
+            «item»
+        «ENDFOR»
+
+        «ENDFOR»
+        The models carry no file paths by design. Locate the Compose file that
+        publishes each node yourself, and the frontends and other clients that
+        reach the published ports from outside.
+
+        ## To stay reachable from the host
+
+        «IF request.keepOnHost.empty»
+        None. Every node above goes behind the gateway.
+        «ELSE»
+        Only these nodes may stay published, and only on 127.0.0.1; every
+        other node above goes behind the gateway:
+        «FOR name : request.keepOnHost»
+        - «name»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Scope
+
+        The deployment's published ports. The gateway's routes and the
+        clients' base URLs are in scope; the services' own authorization,
+        their credentials and their transport are not.
+        «IF !request.otherCauses.empty»
+
+        Do NOT touch the following, which are separate causes handled by their
+        own proposals:
+        «FOR other : request.otherCauses»
+        - «other»
+        «ENDFOR»
+        «ENDIF»
+
+        ## Done when
+
+        - every node above reconstructs with NodeExposure exposure = "internal",
+          or with every PublishedPort bound to 127.0.0.1 where the request
+          named it as to stay reachable from the host
+        - exactly the nodes whose role is gateway, reverseProxy or frontend
+          keep exposure = "published", and no node is unresolved
+        - the deployment has as many nodes as before
+        - every affected service still compiles
+        - the test suite still passes on a clean checkout of your patch
+        - the system starts, the gateway answers from the host, every route
+          REFACTORING-NOTES.md declares as http://localhost:<port>/<prefix>/
+          reaches its backend when probed from the host - the service's own
+          answer, not the gateway's error and not the servlet container's -
+          and a direct request from the host to a port that was published
+          before is refused
+
+        The literature's refactoring for this smell is: «ExposureVerdict.REFACTORING».
         '''.toString
     }
 }

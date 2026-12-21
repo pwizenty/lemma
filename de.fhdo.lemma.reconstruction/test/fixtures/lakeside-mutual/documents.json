@@ -6691,6 +6691,28 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "internal",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "8110",
+            "exposure": "internal",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "customer-core",
@@ -6734,6 +6756,29 @@
           "name": "ComposeService",
           "values": {
             "Name": "customer-core"
+          }
+        },
+        {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "8110",
+            "publishedPort": "8110",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
           }
         },
         {
@@ -6785,6 +6830,29 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "8100",
+            "publishedPort": "8100",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "customer-management-backend",
@@ -6828,6 +6896,29 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "frontend",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "80",
+            "publishedPort": "3020",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "customer-management-frontend"
@@ -6855,6 +6946,29 @@
           "name": "ComposeService",
           "values": {
             "Name": "customer-self-service-backend"
+          }
+        },
+        {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "8080",
+            "publishedPort": "8080",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
           }
         },
         {
@@ -6912,6 +7026,29 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "frontend",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "80",
+            "publishedPort": "3000",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "customer-self-service-frontend"
@@ -6938,6 +7075,47 @@
           "name": "ComposeService",
           "values": {
             "Name": "policy-management-backend"
+          }
+        },
+        {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "8090",
+            "publishedPort": "8090",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "61613",
+            "publishedPort": "61613",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "61616",
+            "publishedPort": "61616",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
           }
         },
         {
@@ -6993,6 +7171,29 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "frontend",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "80",
+            "publishedPort": "3010",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "policy-management-frontend"
@@ -7012,6 +7213,29 @@
           "name": "ComposeService",
           "values": {
             "Name": "proxy"
+          }
+        },
+        {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "reverseProxy",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "80",
+            "publishedPort": "80",
+            "exposure": "published",
+            "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
           }
         }
       ]
@@ -7038,6 +7262,29 @@
           }
         },
         {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "unclassified",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "50051",
+            "publishedPort": "50051",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
           "name": "ServiceProperties",
           "values": {
             "springApplicationName": "risk-management",
@@ -7058,6 +7305,29 @@
           "name": "ComposeService",
           "values": {
             "Name": "spring-boot-admin"
+          }
+        },
+        {
+          "name": "NodeExposure",
+          "values": {
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "NodeRole",
+          "values": {
+            "role": "monitoring",
+            "valueSource": "docker-compose.yml"
+          }
+        },
+        {
+          "name": "PublishedPort",
+          "values": {
+            "containerPort": "9000",
+            "publishedPort": "9000",
+            "exposure": "published",
+            "valueSource": "docker-compose.yml"
           }
         },
         {

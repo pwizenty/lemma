@@ -1,0 +1,104 @@
+import technology from "tech.technology" as tech
+import microservices from "exposure.services" as services
+
+// The deployment of exposure.services, carrying the exposure facts of smell
+// §3.2: what each node's Compose service publishes, and what the node is
+// for. One node per outcome of the rule.
+
+// Published on every interface, and not the entry point: the smell. Two
+// mappings on one node, which is Lakeside Mutual's shape - a backend that
+// embeds a broker publishes the broker's connectors too.
+@technology(tech)
+container BackendContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.BackendService {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "published", networks = "internal");
+        tech::_aspects.NodeRole(role = "unclassified");
+        tech::_aspects.PublishedPort(containerPort = "8080", publishedPort = "8080", exposure = "published");
+        tech::_aspects.PublishedPort(containerPort = "61616", publishedPort = "61616", exposure = "published");
+    }
+}
+
+// Published on the loopback interface alone: the host reaches it, the
+// network does not. Listed, not reported.
+@technology(tech)
+container LocalContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.LocalService {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "published");
+        tech::_aspects.NodeRole(role = "unclassified");
+        tech::_aspects.PublishedPort(containerPort = "8090", publishedPort = "8090", bindAddress = "127.0.0.1", exposure = "published");
+    }
+}
+
+// expose: only. Reachable from the other containers, not from the host.
+@technology(tech)
+container WorkerContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.WorkerService {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "internal");
+        tech::_aspects.NodeRole(role = "unclassified");
+        tech::_aspects.PublishedPort(containerPort = "8100", exposure = "internal");
+    }
+}
+
+// Neither ports: nor expose:. The reconstruction looked and found nothing
+// bound, which is a fact of the file and not an absence.
+@technology(tech)
+container PlainContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.PlainService {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "internal");
+        tech::_aspects.NodeRole(role = "unclassified");
+    }
+}
+
+// network_mode: host. Every port the process opens is published and the
+// file does not say which: neither a finding nor clean.
+@technology(tech)
+container HostNetContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.HostNetService {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "unresolved", networkMode = "host");
+        tech::_aspects.NodeRole(role = "unclassified");
+    }
+}
+
+// No exposure fact at all: not judged, and not clean either. A node written
+// by a reconstruction that never read the Compose file's ports looks exactly
+// like this.
+@technology(tech)
+container UnexaminedContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.UnexaminedService {
+}
+
+// The entry point: published on every interface, and meant to be. The
+// refactoring the paper prescribes, not the smell.
+@technology(tech)
+Gateway is infrastructure technology tech::_infrastructure.Gateway
+    with operation environment "nginx" {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "published");
+        tech::_aspects.NodeRole(role = "reverseProxy");
+        tech::_aspects.PublishedPort(containerPort = "80", publishedPort = "80", exposure = "published");
+    }
+}
+
+// An admin server published on every interface. Infrastructure, and still
+// reachable from outside without being the entry point: a finding, because
+// the role is not one the rule accepts.
+@technology(tech)
+Admin is infrastructure technology tech::_infrastructure.Gateway
+    with operation environment "nginx" {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "published");
+        tech::_aspects.NodeRole(role = "monitoring");
+        tech::_aspects.PublishedPort(containerPort = "9000", publishedPort = "9000", exposure = "published");
+    }
+}

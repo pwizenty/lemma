@@ -8,6 +8,8 @@ import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
 import de.fhdo.lemma.servicedsl.smells.HardcodedSecretsDetector
 import de.fhdo.lemma.servicedsl.smells.AccessResult
+import de.fhdo.lemma.servicedsl.smells.ExposureResult
+import de.fhdo.lemma.servicedsl.smells.PubliclyAccessibleDetector
 import de.fhdo.lemma.servicedsl.smells.InsufficientAccessControlDetector
 import de.fhdo.lemma.servicedsl.smells.NonSecuredCommunicationDetector
 import de.fhdo.lemma.servicedsl.smells.SmellReport
@@ -113,14 +115,17 @@ class SmellDetectionCli {
         }
         val credentials = new HardcodedSecretsDetector().detect(deployment)
         val access = new InsufficientAccessControlDetector().detect(graph)
+        // The exposure facts sit on the same nodes as the credential facts.
+        val exposure = new PubliclyAccessibleDetector().detect(deployment)
 
         if (reportFile !== null) {
-            val report = new SmellReport().write(result, credentials, access, graph, unmodelled)
+            val report = new SmellReport().write(result, credentials, access, exposure, graph,
+                unmodelled)
             Files.write(Paths.get(reportFile), report.getBytes(StandardCharsets.UTF_8))
             println('''Report written to «reportFile».''')
         }
         if (!quiet) {
-            print(summary(result, credentials, access, models.size))
+            print(summary(result, credentials, access, exposure, models.size))
             if (!unmodelled.empty) {
                 println('''
                 «unmodelled.size» deployment node(s) deploy no reconstructed microservice, so no channel of theirs was judged:''')
@@ -131,7 +136,8 @@ class SmellDetectionCli {
         if (graph.empty) {
             System.exit(EXIT_NOTHING_READ)
         }
-        if (!result.findings.empty || !credentials.findings.empty || !access.findings.empty) {
+        if (!result.findings.empty || !credentials.findings.empty || !access.findings.empty
+            || !exposure.findings.empty) {
             System.exit(EXIT_FINDINGS)
         }
     }
@@ -167,7 +173,8 @@ class SmellDetectionCli {
      * decided.
      */
     private def static String summary(DetectionResult result,
-        CredentialResult credentials, AccessResult access, int models) {
+        CredentialResult credentials, AccessResult access, ExposureResult exposure,
+        int models) {
         return '''
         «models» model(s) read.
 
@@ -210,6 +217,25 @@ class SmellDetectionCli {
             «finding.service».«finding.anInterface».«finding.operation» («finding.verb ?: "any"» «finding.path ?: "-"»)
                 «finding.reason»
         «ENDFOR»
+
+        «PubliclyAccessibleDetector.SMELL»
+        «PubliclyAccessibleDetector.REFERENCE»
+
+        «exposure.findings.size» finding(s), «
+            exposure.byRole.size» node(s) reachable from outside by role, «
+            exposure.loopback.size» from the host alone, «
+            exposure.internal.size» publishing nothing, «
+            exposure.undecided.size» not decidable, «
+            exposure.unexamined.size» node(s) with no exposure fact.
+        «FOR finding : exposure.findings»
+            «finding.node» («finding.role»): «finding.ports.join(", ")»
+                «finding.reason»
+        «ENDFOR»
+        «IF !exposure.problems.empty»
+            «FOR problem : exposure.problems»
+                «problem»
+            «ENDFOR»
+        «ENDIF»
         «IF !result.undecided.empty»
 
             Not decidable:
@@ -231,10 +257,11 @@ class SmellDetectionCli {
         return '''
         Detect security smells in LEMMA service and operation models.
 
-        Two smells of Ponce et al. (2022) are judged in one run:
-        §3.7 Non-Secured Service-to-Service Communications, from the
-        channel facts, and §3.6 Hardcoded secrets, from the credential
-        facts. Both read the same models.
+        Four smells of Ponce et al. (2022) are judged in one run:
+        §3.7 Non-Secured Service-to-Service Communications and §3.1
+        Insufficient access control, from the service models, and §3.6
+        Hardcoded secrets and §3.2 Publicly accessible microservices, from
+        the nodes of the operation model. All read the same models.
 
         Usage:
           SmellDetectionCli <model-or-folder>… [options]

@@ -2,6 +2,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.AccessFinding
 import de.fhdo.lemma.servicedsl.smells.CredentialFinding
+import de.fhdo.lemma.servicedsl.smells.ExposureFinding
 import de.fhdo.lemma.servicedsl.smells.Finding
 import java.util.List
 import org.eclipse.xtend.lib.annotations.Accessors
@@ -70,6 +71,26 @@ class RefactoringRequest {
     val List<String> keepOpen = newLinkedList
 
     /**
+     * Every node reachable from outside the deployment, for a §3.2 request.
+     * The whole deployment's findings, not one cause's: unpublishing one
+     * backend only works when whatever reached it from outside now reaches
+     * it through the gateway, so the patch is one change for all of them.
+     * ``rootCauseId`` names the cause the request was raised for.
+     */
+    @Accessors
+    val List<ExposureFinding> exposure = newLinkedList
+
+    /**
+     * The nodes of a §3.2 request that are to stay reachable from the host,
+     * on the loopback interface alone, chosen by the user: a development
+     * convenience the detection lists rather than reports. Every other
+     * reported node goes behind the gateway. A decision the toolchain
+     * records rather than makes.
+     */
+    @Accessors
+    val List<String> keepOnHost = newLinkedList
+
+    /**
      * The checked-out system the patch is for. The proposer works in a
      * throwaway worktree of it and never writes here.
      */
@@ -116,7 +137,7 @@ class RefactoringRequest {
     String base
 
     def boolean isValid() {
-        return (!findings.empty || !credentials.empty || !access.empty)
+        return (!findings.empty || !credentials.empty || !access.empty || !exposure.empty)
             && !rootCauseId.nullOrEmpty && !sourceRoot.nullOrEmpty
     }
 
@@ -136,9 +157,16 @@ class RefactoringRequest {
     }
 
     /**
+     * Whether this request is about the deployment's published ports, §3.2.
+     */
+    def boolean isForExposure() {
+        return !exposure.empty
+    }
+
+    /**
      * How many findings it carries, whichever kind.
      */
     def int findingCount() {
-        return findings.size + credentials.size + access.size
+        return findings.size + credentials.size + access.size + exposure.size
     }
 }

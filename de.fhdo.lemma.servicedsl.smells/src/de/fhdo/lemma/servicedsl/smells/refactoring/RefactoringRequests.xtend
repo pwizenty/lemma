@@ -3,6 +3,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DetectionResult
+import de.fhdo.lemma.servicedsl.smells.ExposureResult
 import java.util.List
 
 /**
@@ -109,6 +110,42 @@ class RefactoringRequests {
             }
             requests.add(request)
         }
+        return requests
+    }
+
+    /**
+     * One request for the whole deployment, or none where nothing is
+     * reachable from outside.
+     *
+     * One rather than one per cause, because the refactoring - Add an API
+     * Gateway - is one architectural change: unpublishing a backend only
+     * works when whatever reached it from outside now reaches it through the
+     * gateway, and a patch per node would leave the system broken between
+     * proposals. The request is raised for the first cause and carries every
+     * finding; ``keepOnHost`` is the user's list of nodes to stay reachable
+     * from the host alone.
+     */
+    static def List<RefactoringRequest> ofExposure(ExposureResult result, String sourceRoot,
+        String skill, List<String> keepOnHost) {
+        val requests = <RefactoringRequest>newLinkedList
+        val grouped = result.byRootCause
+        if (grouped.empty) {
+            return requests
+        }
+
+        val first = grouped.entrySet.head
+        val request = new RefactoringRequest
+        request.rootCauseId = first.key
+        request.rootCauseLabel = first.value.head?.rootCauseLabel ?: first.key
+        request.exposure.addAll(result.findings)
+        request.sourceRoot = sourceRoot
+        request.skill = skill
+        if (keepOnHost !== null) {
+            request.keepOnHost.addAll(keepOnHost.filter[name |
+                result.findings.exists[node == name]
+            ])
+        }
+        requests.add(request)
         return requests
     }
 }

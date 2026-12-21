@@ -21,6 +21,32 @@ WORKSPACE="$(cd "$BUNDLE/.." && pwd)"
 BUILD="$BUNDLE/.headless"
 ECLIPSE="${LEMMA_ECLIPSE:-/Applications/Eclipse DSL.app/Contents/Eclipse}"
 
+# The Eclipse bundles are class files of the JDK Eclipse's own JustJ runtime
+# ships - 25 at the time of writing - and a javac older than that cannot read
+# them ("class file has wrong version"). The JDK macOS resolves through
+# /usr/bin/javac is whichever is registered under /Library/Java, which need
+# not be new enough. So an explicit LEMMA_JAVA_HOME wins; otherwise, when the
+# javac on the PATH is older than the JustJ runtime, the Homebrew JDK is used
+# if there is one. Nothing is changed outside this process.
+required_java() {
+    ls "$ECLIPSE/plugins" 2>/dev/null \
+        | sed -nE 's/^org\.eclipse\.justj\.openjdk\.hotspot\.jre\.full_([0-9]+).*/\1/p' | head -1
+}
+javac_major() {
+    "$1" -version 2>&1 | sed -nE 's/^javac ([0-9]+).*/\1/p'
+}
+if [[ -n "${LEMMA_JAVA_HOME:-}" ]]; then
+    export PATH="$LEMMA_JAVA_HOME/bin:$PATH"
+else
+    REQUIRED_JAVA="$(required_java)"
+    if [[ -n "$REQUIRED_JAVA" && "$(javac_major javac 2>/dev/null || echo 0)" -lt "$REQUIRED_JAVA" ]] \
+        && [[ -x /opt/homebrew/opt/openjdk/bin/javac ]] \
+        && [[ "$(javac_major /opt/homebrew/opt/openjdk/bin/javac)" -ge "$REQUIRED_JAVA" ]]; then
+        export PATH="/opt/homebrew/opt/openjdk/bin:$PATH"
+        echo "Using the Homebrew JDK $(javac_major javac): the Eclipse bundles need Java $REQUIRED_JAVA." >&2
+    fi
+fi
+
 BUILD_SOURCES=1
 ARGS=()
 for argument in "$@"; do

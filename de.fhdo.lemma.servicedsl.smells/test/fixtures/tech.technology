@@ -83,6 +83,10 @@ technology smellTech {
         Broker {
             operation environments = "eclipse-temurin:21-jre" default;
         }
+
+        Gateway {
+            operation environments = "nginx" default;
+        }
     }
 
     operation aspects {
@@ -93,6 +97,24 @@ technology smellTech {
             string placeholder;
             string hasDefault;
             string profile;
+        }
+
+        aspect NodeExposure<singleval> for containers, infrastructure {
+            string exposure;
+            string networks;
+            string networkMode;
+        }
+
+        aspect NodeRole<singleval> for containers, infrastructure {
+            string role;
+        }
+
+        aspect PublishedPort for containers, infrastructure {
+            string containerPort;
+            string publishedPort;
+            string bindAddress;
+            string protocol;
+            string exposure;
         }
     }
 }
