@@ -50,6 +50,22 @@ technology smellTech {
             boolean methodSecurity;
         }
 
+        aspect RequestAuthentication for microservices {
+            string mechanism;
+            string filter;
+            string headerProperty;
+            string keySetProperty;
+            string scope;
+            string pattern;
+        }
+
+        aspect CallCredential for microservices {
+            string credentialKind;
+            string header;
+            string headerProperty;
+            string credentialProperty;
+        }
+
         aspect PreAuthorize<singleval> for operations {
             string value;
             string mechanism;
