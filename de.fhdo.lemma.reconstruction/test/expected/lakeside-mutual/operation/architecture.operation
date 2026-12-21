@@ -128,6 +128,7 @@ with operation environment "nginx" {
         deploymentBase::_aspects.NodeExposure(exposure = "published");
         deploymentBase::_aspects.NodeRole(role = "reverseProxy");
         deploymentBase::_aspects.PublishedPort(containerPort = "80", publishedPort = "80", exposure = "published");
+        deploymentBase::_aspects.EdgeAuthorization(authorization = "none");
     }
 }
 

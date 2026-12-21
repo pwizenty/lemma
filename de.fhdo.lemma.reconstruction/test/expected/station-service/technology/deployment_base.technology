@@ -131,5 +131,20 @@ technology DeploymentBase {
             string protocol;
             string exposure;
         }
+
+        // What the edge enforces on the requests it forwards, for smell
+        // §3.10 Centralized authorization: one per node whose role is
+        // gateway or reverseProxy, read by name from the gateway's own
+        // configuration. authorization = enforced where it states a check
+        // (an nginx auth_request, a Spring Cloud Gateway with a security
+        // chain), none where a configuration was read and states none,
+        // unresolved where the repository holds no configuration of the
+        // edge. The smell is the edge checking while the services behind it
+        // check nothing themselves; the rule joins this to the services'
+        // RequestAuthentication.
+        aspect EdgeAuthorization<singleval> for containers, infrastructure {
+            string authorization;
+            string mechanism;
+        }
     }
 }
