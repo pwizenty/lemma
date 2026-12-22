@@ -380,6 +380,12 @@ with an `auth_request` in front of these two services - and the report
 would then name them. The positive case is fixture-only,
 `test/fixtures/authorization.operation` over `authorization.services`.
 
+**§3.10 is open, to be returned to.** The rule has judged only a system
+that does not have the smell, and no generated proposal has been measured.
+It is done when the positive path has run end to end on the runnable
+fixture system MRF's backlog lists (a gateway that authorizes in front of
+services that do not) and a measured proposal is recorded.
+
 ## Where its view ends
 
 Counting services with no communication fact catches a service the

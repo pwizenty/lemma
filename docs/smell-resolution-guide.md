@@ -23,7 +23,8 @@ REPAIR COMPLETE on a one-direction probe, the second on both directions
 (MRF `validation/2026-12-21-unauthenticated-traffic/`); §3.10 **not
 applicable** on Lakeside Mutual - no edge enforces authorization, so nothing
 is central - so its resolution path is built and tested on the fixture, with
-no proposal to measure.
+no proposal to measure. **§3.10 is therefore open**, to be returned to once
+the runnable fixture system exists.
 
 ## What this does, and what it does not
 
@@ -420,7 +421,7 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 ## Known limits
 
 - **Only §3.7, §3.6, §3.1, §3.2, §3.8 and §3.10.** The other four smells of the paper have no detection.
-- **§3.10 has no measured proposal.** No edge of Lakeside Mutual enforces authorization, so the smell is not there to find, and the fixtures are models, not a system that runs. The skill, the request, the record and the gates are tested on the fixture; a generated proposal needs a runnable fixture system with an introspection endpoint, which the MRF backlog lists for §3.10, §3.9 and §3.8's OpenID Connect case together: for §3.10, a gateway that authorizes in front of services that do not.
+- **§3.10 is open and has no measured proposal.** No edge of Lakeside Mutual enforces authorization, so the smell is not there to find, and the fixtures are models, not a system that runs. The skill, the request, the record and the gates are tested on the fixture; a generated proposal needs a runnable fixture system with an introspection endpoint, which the MRF backlog lists for §3.10, §3.9 and §3.8's OpenID Connect case together: for §3.10, a gateway that authorizes in front of services that do not.
 - **§3.8 judges the request half for a service no other service calls.** Its clients are browsers and command lines, whose TLS the models do not carry, so the transport half is asked only between microservices, where §3.7 asks it too. Whether a service is called by another is read from the loaded models' `ServiceCall` facts: the editor sees it only for the models it has loaded.
 - **§3.2 judges the Compose deployment only.** Kubernetes manifests are not read, and the report cannot tell two Compose files apart: Lakeside Mutual's one reverse proxy belongs to a demonstration file, not to the system's deployment, so *has an entry point* is a statement about the models and the skill checks what the proxy actually fronts.
 - **Only application-level configuration.** A service-mesh refactoring is
