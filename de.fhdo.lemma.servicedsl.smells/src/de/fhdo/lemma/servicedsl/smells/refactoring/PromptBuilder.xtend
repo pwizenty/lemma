@@ -2,6 +2,7 @@ package de.fhdo.lemma.servicedsl.smells.refactoring
 
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AuthorizationVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
@@ -88,7 +89,69 @@ class PromptBuilder {
         if (request !== null && request.forAuthentication) {
             return authenticationConstraints
         }
+        if (request !== null && request.forAuthorization) {
+            return authorizationConstraints
+        }
         return constraints
+    }
+
+    /**
+     * The invariant constraints of a §3.10 proposal.
+     *
+     * The two that bite are the two ways of clearing the finding without
+     * enforcing anything in the services: weakening a per-operation rule
+     * while the check moves in, which §3.1's rule reports on the result,
+     * and copying the issuer's signing key into every service, which
+     * §3.6's rule reports on the result. The verify step runs both, and
+     * then asks each formerly trusting service directly, past the edge.
+     */
+    static def String authorizationConstraints() {
+        return '''
+        You are resolving a security smell in a microservice system, inside a
+        throwaway git worktree. Hard constraints, which override anything else:
+
+        - Put the check into the services, not out of the edge. Every service
+          that trusts the gateway alone verifies the token itself - the same
+          token the gateway already validated, propagated to it - and the
+          gateway keeps its check as a first line rather than the only one.
+          Never remove the edge's check to make the system look decentralized.
+        - Never weaken a per-operation rule while the check moves in: no
+          hasRole or hasAuthority replaced by authenticated(), no permitAll
+          added. The verifying toolchain runs the access-control rule on the
+          result and fails the patch when its count rises.
+        - Never copy a private key, a key store or a client secret into a
+          service or a committed file. The verifying key is the public half,
+          fetched from the issuer; the signing key stays with the issuer, from
+          its environment. The verifying toolchain runs the hardcoded-secrets
+          rule on the result and fails the patch when its count rises.
+        - Keep the check readable: oauth2ResourceServer with jwt and the
+          issuer or JWK-set URI in the module's Spring properties as a
+          placeholder, or a filter class registered in the SecurityFilterChain
+          bean. A chain that still registers nothing reconstructs as checking
+          nothing, and the finding stays.
+        - Never introduce an authorization server the system does not have.
+          Where the edge checks an API key, the services check the same key
+          the way the system's own services already do; where it validates a
+          token from an issuer, the services validate that token.
+        - Never edit a .services, .data or .operation file. They are
+          reconstructed output, not input.
+        - Never disable a test or weaken an assertion.
+        - The test suite must still pass on a CLEAN CHECKOUT of your patch,
+          with no .env and no generated key material.
+        - Stay inside this worktree.
+
+        Work autonomously. Do not ask questions; make the reasonable choice and
+        record it in REFACTORING-NOTES.md at the repository root, listing what
+        you changed on each service and whether the edge changed, how the
+        token's claims map onto the rules the services had, and - under a
+        heading `## Probes` - `- env: <variables holding the credential the
+        services now check>`, then one line per URL that reaches a formerly
+        trusting service **directly, past the edge**, as
+        `- http://localhost:<port>/<path>`. The verify step sets the variables
+        to one throwaway credential, starts the stack, and expects each URL to
+        answer 401 or 403 without it and to answer with it: the service, not
+        the gateway, is what refused.
+        '''.toString
     }
 
     /**
@@ -323,6 +386,9 @@ class PromptBuilder {
         if (request.forAuthentication) {
             return authenticationRequest(request)
         }
+        if (request.forAuthorization) {
+            return authorizationRequest(request)
+        }
         val first = request.findings.head
         return '''
         Use the skill «request.skill».
@@ -517,6 +583,78 @@ class PromptBuilder {
           answers as before
 
         The literature's refactoring for this smell is: «AccessVerdict.REFACTORING».
+        '''.toString
+    }
+
+    /**
+     * A §3.10 request: the system, the edge that enforces, the services that
+     * trust it alone, and the one change that puts the check into each.
+     */
+    private static def String authorizationRequest(RefactoringRequest request) {
+        val finding = request.authorization.head
+        return '''
+        Use the skill «request.skill».
+
+        ## Finding
+
+        Security smell: «AuthorizationVerdict.SMELL» («AuthorizationVerdict.REFERENCE»).
+
+        «finding?.reason».
+        Cause: **«request.rootCauseLabel»**. Resolve the cause, which means
+        every service below that trusts the edge alone verifies the request
+        itself, with the same issuer or key the edge trusts, and the edge keeps
+        its check as a first line.
+
+        ## The facts, as the reconstructed LEMMA models state them
+
+        Edge node(s) enforcing authorization:
+        «FOR edge : finding?.enforcingEdges ?: emptyList»
+        - «edge»
+        «ENDFOR»
+
+        Services trusting the edge alone - the ones to change:
+        «FOR service : finding?.trusting ?: emptyList»
+        - «service»
+        «ENDFOR»
+        «IF finding !== null && !finding.checking.empty»
+
+        Services already checking requests themselves, which stay as they are:
+        «FOR service : finding.checking»
+        - «service»
+        «ENDFOR»
+        «ENDIF»
+
+        «FOR item : finding?.evidence ?: emptyList»
+            «item»
+        «ENDFOR»
+
+        The models carry no file paths by design. Locate the edge's
+        configuration, each trusting service's security configuration, and
+        the issuer or key the edge validates against yourself.
+
+        ## Scope
+
+        The whole system: this is one architectural change, and the services
+        have to verify what the edge already validates, so the edge's
+        configuration says what to verify.
+
+        ## Done when
+
+        - every service above reconstructs with a RequestAuthentication whose
+          mechanism is not none and not unresolved, with scope = "allRequests"
+        - the edge still reconstructs with EdgeAuthorization
+          authorization = "enforced"
+        - the access-control rule reports no more operations anyone may
+          invoke than before, and the hardcoded-secrets rule no more
+          credentials kept in the repository
+        - every affected service still compiles
+        - the test suite still passes on a clean checkout of your patch
+        - the system starts, and a request that reaches a formerly trusting
+          service directly, past the edge, is refused without the credential
+          and answered with it; REFACTORING-NOTES.md declares the variables
+          and the URLs under `## Probes`
+
+        The literature's refactoring for this smell is: «AuthorizationVerdict.REFACTORING».
         '''.toString
     }
 

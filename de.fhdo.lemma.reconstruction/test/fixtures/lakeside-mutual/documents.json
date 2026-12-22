@@ -3787,6 +3787,7 @@
             "filter": "AuthenticationTokenFilter",
             "headerProperty": "token.header",
             "scope": "allRequests",
+            "enforcement": "local",
             "valueSource": "customer-self-service-backend/src/main/java/com/lakesidemutual/customerselfservice/interfaces/configuration/WebSecurityConfiguration.java"
           }
         }
@@ -6216,6 +6217,7 @@
             "headerProperty": "apikey.header",
             "keySetProperty": "apikey.validkeys",
             "scope": "allRequests",
+            "enforcement": "local",
             "valueSource": "customer-core/src/main/java/com/lakesidemutual/customercore/interfaces/configuration/WebSecurityConfiguration.java"
           }
         }
@@ -7309,6 +7311,13 @@
             "publishedPort": "80",
             "exposure": "published",
             "valueSource": "customer-core/nginx-loadbalancing/docker-compose.yml"
+          }
+        },
+        {
+          "name": "EdgeAuthorization",
+          "values": {
+            "authorization": "none",
+            "valueSource": "customer-core/nginx-loadbalancing/nginx/nginx.conf"
           }
         }
       ]

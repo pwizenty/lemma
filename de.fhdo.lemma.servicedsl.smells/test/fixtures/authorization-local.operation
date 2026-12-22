@@ -1,0 +1,35 @@
+import technology from "tech.technology" as tech
+import microservices from "authorization-local.services" as services
+
+// The deployment of authorization-local.services for smell §3.10: one edge node with
+// EdgeAuthorization enforced, and a container per service behind it.
+@technology(tech)
+Gateway is infrastructure technology tech::_infrastructure.Gateway
+    with operation environment "nginx" {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "published");
+        tech::_aspects.NodeRole(role = "gateway");
+        tech::_aspects.PublishedPort(containerPort = "80", publishedPort = "8000", exposure = "published");
+        tech::_aspects.EdgeAuthorization(authorization = "enforced", mechanism = "jwt");
+    }
+}
+
+@technology(tech)
+container KeyedContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.Keyed {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "internal");
+        tech::_aspects.NodeRole(role = "unclassified");
+    }
+}
+
+@technology(tech)
+container TokenedContainer deployment technology tech::_deployment.Kubernetes
+    with operation environment "eclipse-temurin:21-jre"
+    deploys services::com.example.Tokened {
+    aspects {
+        tech::_aspects.NodeExposure(exposure = "internal");
+        tech::_aspects.NodeRole(role = "unclassified");
+    }
+}

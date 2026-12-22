@@ -2,9 +2,10 @@
 
 How to detect four security smells of Ponce et al. (2022) in LEMMA models -
 **§3.7, Non-Secured Service-to-Service Communications**, **§3.1,
-Insufficient access control** and **§3.8, Unauthenticated traffic** in the
-service models, **§3.6, Hardcoded Secrets** and **§3.2, Publicly accessible
-microservices** in the operation model - propose a refactoring for a
+Insufficient access control**, **§3.8, Unauthenticated traffic** and
+**§3.10, Centralized authorization** in the service models, **§3.6,
+Hardcoded Secrets** and **§3.2, Publicly accessible microservices** in the
+operation model - propose a refactoring for a
 finding, and decide whether the refactoring worked — from the Eclipse editor
 or from a shell.
 
@@ -17,9 +18,13 @@ reachable from outside → 0** over two generated proposals, the first REPAIR
 COMPLETE on the gates as built and `400` on every route, the second REPAIR
 COMPLETE on the route probe that measured it and on a live probe (MRF
 `validation/2026-12-17-public-exposure/`); §3.8 **3 services accepting
-unauthenticated requests** - two checking nothing, one checking an API key
-over plaintext - measured, with the resolution path built and the generated
-proposal recorded in MRF's validation folder when it has run.
+unauthenticated requests → 2** over two generated proposals, the first
+REPAIR COMPLETE on a one-direction probe, the second on both directions
+(MRF `validation/2026-12-21-unauthenticated-traffic/`); §3.10 **not
+applicable** on Lakeside Mutual - no edge enforces authorization, so nothing
+is central - so its resolution path is built and tested on the fixture, with
+no proposal to measure. **§3.10 is therefore open**, to be returned to once
+the runnable fixture system exists.
 
 ## What this does, and what it does not
 
@@ -159,6 +164,18 @@ the facts already state. The request says which half is missing (`request`,
 transport half where that is missing, and uses the skill
 `resolve-unauthenticated-traffic`. One proposal handles one service.
 
+A §3.10 finding shows in the `.operation` editor as a warning on the
+**`EdgeAuthorization` aspect** of a gateway or reverse proxy that enforces
+authorization while a service behind it checks nothing itself
+(`CentralizedAuthorizationValidator`, reading every node's `EdgeAuthorization`
+and every imported service's `RequestAuthentication`). Its `Ctrl+1` entry
+is *"Propose decentralizing the authorization enforcement of the system
+(AI — review required)"*. No dialog. The request is the system's - the
+enforcing edge, the services trusting it alone, the ones already checking -
+with the one cause `authorization:system` and the skill
+`resolve-centralized-authorization`. **One proposal handles the whole
+system**, and the edge keeps its check.
+
 ## A4. Invoke it
 
 `Ctrl+1` on a warned line offers, for example:
@@ -256,7 +273,10 @@ cause is `exposure:<Node>`, the request carries every reachable node of the
 deployment and a *To stay reachable from the host* list. For a §3.8 finding
 it is `lemma-smell-refactoring:resolve-unauthenticated-traffic`, the cause
 is `authentication:<Service>`, and the request says which half is missing
-and names §3.7's `endpoint:<Service>` as the transport half.
+and names §3.7's `endpoint:<Service>` as the transport half. For a §3.10
+finding it is `lemma-smell-refactoring:resolve-centralized-authorization`,
+the cause is `authorization:system`, and the request carries the enforcing
+edge and every service that trusts it alone.
 
 Two traps worth knowing before you read `result.json`:
 
@@ -338,6 +358,17 @@ generated proposal passed without it: its stack ran with the accepted set
 empty, so a filter that refused everyone satisfied *refused without a
 credential*.
 
+For a §3.10 cause three checks run inside the `smell` gate and one probe
+inside the `starts` gate: `rules`, the §3.1 row *Operations anyone may
+invoke* did not rise - a rule weakened to move the check in; `nokey`, the
+§3.6 row did not rise - a signing key copied to move it; `edge`, the edge
+nodes enforcing did not fall - a gateway switched off to look
+decentralized; and `probes`, §3.8's, aimed at URLs the notes declare that
+reach a formerly trusting service **past the edge**: refused without the
+credential, answered with it, so the service and not the gateway is what
+refused. Written and syntax-checked, not exercised: no available system has
+an edge that enforces authorization.
+
 Useful options:
 
 - `--base <ref>` — the commit the patch is measured against. Needed when the
@@ -389,7 +420,8 @@ infrastructure instead of duplicating it. That is how **9 → 0** was reached.
 
 ## Known limits
 
-- **Only §3.7, §3.6, §3.1, §3.2 and §3.8.** The other five smells of the paper have no detection.
+- **Only §3.7, §3.6, §3.1, §3.2, §3.8 and §3.10.** The other four smells of the paper have no detection.
+- **§3.10 is open and has no measured proposal.** No edge of Lakeside Mutual enforces authorization, so the smell is not there to find, and the fixtures are models, not a system that runs. The skill, the request, the record and the gates are tested on the fixture; a generated proposal needs a runnable fixture system with an introspection endpoint, which the MRF backlog lists for §3.10, §3.9 and §3.8's OpenID Connect case together: for §3.10, a gateway that authorizes in front of services that do not.
 - **§3.8 judges the request half for a service no other service calls.** Its clients are browsers and command lines, whose TLS the models do not carry, so the transport half is asked only between microservices, where §3.7 asks it too. Whether a service is called by another is read from the loaded models' `ServiceCall` facts: the editor sees it only for the models it has loaded.
 - **§3.2 judges the Compose deployment only.** Kubernetes manifests are not read, and the report cannot tell two Compose files apart: Lakeside Mutual's one reverse proxy belongs to a demonstration file, not to the system's deployment, so *has an entry point* is a statement about the models and the skill checks what the proxy actually fronts.
 - **Only application-level configuration.** A service-mesh refactoring is

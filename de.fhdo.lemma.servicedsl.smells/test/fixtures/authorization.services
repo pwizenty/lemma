@@ -1,0 +1,55 @@
+import technology from "tech.technology" as tech
+
+// The services behind the edges of the §3.10 operation fixtures: one that
+// checks nothing itself and trusts whatever stands in front of it, two that
+// check - one against its own key, one by introspecting at an authority,
+// which is still a check at the service - and one never read.
+
+// Checks nothing itself: behind an edge that enforces, the smell.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "none", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "none", scope = "allRequests")
+public functional microservice com.example.Trusting {
+    @endpoints(tech::_protocols.rest:"/orders";)
+    interface Orders {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// Checks an API key against its own list.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+@tech::_aspects.RequestAuthentication(mechanism = "apiKey", filter = "APIKeyAuthFilter", headerProperty = "apikey.header", keySetProperty = "apikey.validkeys", scope = "allRequests", enforcement = "local")
+public functional microservice com.example.Checking {
+    @endpoints(tech::_protocols.rest:"/customers";)
+    interface Customers {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// Introspects a token at an authority on every request: a dependency, and
+// still a check at the service.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.AccessRule(pattern = "anyRequest", access = "authenticated")
+@tech::_aspects.RequestAuthentication(mechanism = "oidc", scope = "allRequests", enforcement = "delegated", authorityProperty = "spring.security.oauth2.resourceserver.opaquetoken.introspection-uri")
+public functional microservice com.example.Introspecting {
+    @endpoints(tech::_protocols.rest:"/reports";)
+    interface Reports {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+// No RequestAuthentication at all: not looked at.
+@technology(tech)
+public functional microservice com.example.Silent {
+    @endpoints(tech::_protocols.rest:"/silent";)
+    interface Silent {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}

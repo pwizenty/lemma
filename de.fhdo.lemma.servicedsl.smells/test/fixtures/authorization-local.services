@@ -1,0 +1,26 @@
+import technology from "tech.technology" as tech
+
+// Every service checks requests itself. Behind an enforcing edge that is
+// defence in depth; without one it is decentralized. The shape of Lakeside
+// Mutual's two guarded backends.
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "apiKey", filter = "APIKeyAuthFilter", headerProperty = "apikey.header", keySetProperty = "apikey.validkeys", scope = "allRequests", enforcement = "local")
+public functional microservice com.example.Keyed {
+    @endpoints(tech::_protocols.rest:"/customers";)
+    interface Customers {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}
+
+@technology(tech)
+@tech::_aspects.SecurityFilterChain(authorization = "configured", csrfDisabled = true, methodSecurity = false)
+@tech::_aspects.RequestAuthentication(mechanism = "bearerToken", filter = "AuthenticationTokenFilter", headerProperty = "token.header", scope = "allRequests", enforcement = "local")
+public functional microservice com.example.Tokened {
+    @endpoints(tech::_protocols.rest:"/self";)
+    interface Self {
+        @tech::_aspects.GetMapping
+        list(sync out ok : boolean);
+    }
+}

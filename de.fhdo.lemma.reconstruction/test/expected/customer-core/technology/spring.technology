@@ -264,6 +264,11 @@ technology javaWithSpring {
         // allRequests, pathPattern (with pattern) or unresolved. Whether the
         // check suffices is the rule's judgement, together with the
         // connector's clientAuth.
+        //
+        // enforcement and authorityProperty are smell §3.10's: whether the
+        // check decides by itself (local) or asks another component on every
+        // request (delegated), and the property naming the issuer, key set or
+        // introspection endpoint. Absent on a check of mechanism none.
         aspect RequestAuthentication for microservices {
             string mechanism;
             string filter;
@@ -271,6 +276,8 @@ technology javaWithSpring {
             string keySetProperty;
             string scope;
             string pattern;
+            string enforcement;
+            string authorityProperty;
         }
 
         // What a service writes into its outgoing requests, the caller half

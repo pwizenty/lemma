@@ -5,6 +5,7 @@ import de.fhdo.lemma.operation.OperationNode
 import de.fhdo.lemma.servicedsl.smells.refactoring.RefactoringRequest
 import de.fhdo.lemma.servicedsl.smells.validation.HardcodedSecretsValidator
 import de.fhdo.lemma.servicedsl.smells.validation.PubliclyAccessibleValidator
+import de.fhdo.lemma.servicedsl.smells.validation.CentralizedAuthorizationValidator
 import de.fhdo.lemma.ui.quickfix.ProposeRefactoringJob
 import de.fhdo.lemma.ui.quickfix.ServiceDslQuickfixProvider
 import de.fhdo.lemma.ui.quickfix.SmellRefactoringPreferences
@@ -40,6 +41,7 @@ import org.eclipse.xtext.validation.Issue
 class OperationDslQuickfixProvider extends ServiceDslQuickfixProvider {
     static val SECRETS_SKILL = "lemma-smell-refactoring:resolve-hardcoded-secrets"
     static val EXPOSURE_SKILL = "lemma-smell-refactoring:resolve-publicly-accessible-microservices"
+    static val AUTHORIZATION_SKILL = "lemma-smell-refactoring:resolve-centralized-authorization"
 
     /**
      * Propose moving every credential of the warned store out of the
@@ -157,6 +159,58 @@ review.''',
                 request.cliCommand = SmellRefactoringPreferences.cliCommand
                 request.exposure.addAll(findings)
                 request.keepOnHost.addAll(dialog.chosen)
+                new ProposeRefactoringJob(request,
+                    SmellRefactoringPreferences.recordRoot).schedule
+            ])
+    }
+
+    /**
+     * Propose putting the check the edge performs into every service that
+     * trusts it alone.
+     *
+     * One proposal for the whole system: the services have to verify what
+     * the edge already validates, and the edge keeps its check as a first
+     * line. No dialog: the facts say which services trust the edge.
+     */
+    @Fix(CentralizedAuthorizationValidator.CENTRALIZED_AUTHORIZATION)
+    def void proposeDecentralizedAuthorization(Issue issue, IssueResolutionAcceptor acceptor) {
+        val causeLabel = issue.dataAt(CentralizedAuthorizationValidator.DATA_ROOT_CAUSE_LABEL)
+            ?: "the authorization enforcement of the system"
+        val causeId = issue.dataAt(CentralizedAuthorizationValidator.DATA_ROOT_CAUSE_ID)
+        if (causeId === null) {
+            return
+        }
+
+        acceptor.accept(issue,
+            '''Propose decentralizing «causeLabel» (AI — review required)''',
+            '''Asks an AI to write a patch that makes every service behind this edge verify the
+request itself - the token or key the edge already validates - instead of trusting the
+edge on its identity. One patch for the whole system; the edge keeps its check. Nothing
+is applied: the patch is produced in a throwaway worktree and written to disk for you to
+review.''',
+            null,
+            [ element, context |
+                val aspect = if (element instanceof ImportedOperationAspect) element else null
+                val sourceRoot = SmellRefactoringPreferences.sourceRoot
+                if (sourceRoot.nullOrEmpty) {
+                    askForTheSourceRoot
+                    return
+                }
+
+                val findings = AuthorizationCauseFindings.of(aspect)
+                if (findings.empty) {
+                    throw new IllegalStateException(
+                        "The system this warning is about could not be read back from the loaded models.")
+                }
+
+                val request = new RefactoringRequest
+                request.rootCauseId = causeId
+                request.rootCauseLabel = causeLabel
+                request.sourceRoot = sourceRoot
+                request.skill = AUTHORIZATION_SKILL
+                request.cliCommand = SmellRefactoringPreferences.cliCommand
+                request.authorization.addAll(findings)
+
                 new ProposeRefactoringJob(request,
                     SmellRefactoringPreferences.recordRoot).schedule
             ])

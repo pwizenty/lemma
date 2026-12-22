@@ -9,6 +9,8 @@ import de.fhdo.lemma.servicedsl.diagram.AspectReference
 import de.fhdo.lemma.servicedsl.diagram.ServiceModelReader
 import de.fhdo.lemma.servicedsl.smells.AccessResult
 import de.fhdo.lemma.servicedsl.smells.AuthenticationResult
+import de.fhdo.lemma.servicedsl.smells.AuthorizationResult
+import de.fhdo.lemma.servicedsl.smells.CentralizedAuthorizationDetector
 import de.fhdo.lemma.servicedsl.smells.UnauthenticatedTrafficDetector
 import de.fhdo.lemma.servicedsl.smells.CredentialResult
 import de.fhdo.lemma.servicedsl.smells.DeploymentCoverage
@@ -24,6 +26,7 @@ import de.fhdo.lemma.servicedsl.smells.validation.AccessRule
 import de.fhdo.lemma.servicedsl.smells.validation.AccessVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationJudgement
 import de.fhdo.lemma.servicedsl.smells.validation.AuthenticationVerdict
+import de.fhdo.lemma.servicedsl.smells.validation.AuthorizationVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ChannelVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.CredentialVerdict
 import de.fhdo.lemma.servicedsl.smells.validation.ExposureVerdict
@@ -141,6 +144,15 @@ class SmellDetectionTest {
         authenticationFindingsBecomeOneRequestPerService
         theAuthenticationPromptNamesTheMissingHalf
         anAuthenticationProposalIsRecordedAsItsOwnSmell
+        anEdgeEnforcingAloneIsTheSmell
+        anEdgeAndEveryServiceEnforcingIsClean
+        noEdgeEnforcingIsNotThisSmell
+        whatTheAuthorizationFactsDoNotSettleIsUndecided
+        authorizationVerdictsAreSharedWithTheEditor
+        theReportHasAnAuthorizationSection
+        theAuthorizationFindingBecomesOneRequestForTheSystem
+        theAuthorizationPromptNamesTheEdgeAndTheServices
+        anAuthorizationProposalIsRecordedAsItsOwnSmell
         bothNodeSmellsAreJudgedFromOneGraph
 
         println('''
@@ -2255,5 +2267,199 @@ class SmellDetectionTest {
         val model = Files.readString(written.resolve("model.txt"))
         check("the record states the missing half", model.contains("missingHalf   request"), true)
         check("and the transport cause", model.contains("transport     endpoint:Open"), true)
+    }
+
+    // ------------------------------------------------------------------
+    // §3.10 Centralized authorization
+
+    private def static AuthorizationResult judgeAuthorization(String services, String operation) {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + services) as Path
+        ])
+        val deployment = if (operation === null) null else new OperationModelReader().read(#[
+            Paths.get(FIXTURES + operation) as Path
+        ])
+        return new CentralizedAuthorizationDetector().detect(graph, deployment)
+    }
+
+    /**
+     * The paper's definition: the edge enforces, a service behind it checks
+     * nothing itself. One finding for the system, naming the trusting
+     * service; the introspecting service counts as checking. Catches a rule
+     * that counts introspection as the smell, or that reports per service.
+     */
+    private def static void anEdgeEnforcingAloneIsTheSmell() {
+        val result = judgeAuthorization("/authorization.services", "/authorization.operation")
+        check("one finding for the system", result.findings.size, 1)
+        val finding = result.findings.head
+        check("its cause is the system's", finding?.rootCauseId, "authorization:system")
+        check("centralized", result.verdict?.outcome, AuthorizationVerdict.Outcome.CENTRALIZED)
+        check("the enforcing edge is named", finding?.enforcingEdges, #["Gateway"])
+        check("the service trusting it alone is the one to change", finding?.trusting, #["Trusting"])
+        check("a service introspecting at an authority still checks", finding?.checking?.sort,
+            #["Checking", "Introspecting"])
+        check("a service with no fact is counted apart", result.unexamined, #["Silent"])
+        check("the evidence is the edge's aspect and the trusting service's check",
+            finding?.evidence?.exists[contains("EdgeAuthorization")]
+                && finding.evidence.exists[contains("mechanism = \"none\"")], true)
+        check("the edge list says what it enforces", result.edges, #["Gateway: enforced (authRequest)"])
+        check("the outcome word is for the report", result.outcomeWord, "centralized at the edge")
+    }
+
+    private def static void anEdgeAndEveryServiceEnforcingIsClean() {
+        val result = judgeAuthorization("/authorization-local.services", "/authorization-local.operation")
+        check("no finding", result.findings.empty, true)
+        check("defence in depth", result.verdict?.outcome, AuthorizationVerdict.Outcome.DEFENCE_IN_DEPTH)
+        check("both services check", result.checking.sort, #["Keyed", "Tokened"])
+        check("and the edge enforces", result.enforcingEdges, #["Gateway"])
+    }
+
+    /**
+     * No edge enforces: nothing is central, and the service that checks
+     * nothing is §3.8's finding. Lakeside Mutual's shape, and the one the
+     * plan misread as "decentralized" being clean for the wrong reason.
+     */
+    private def static void noEdgeEnforcingIsNotThisSmell() {
+        val none = judgeAuthorization("/authorization.services", "/authorization-none.operation")
+        check("an edge that forwards everything makes nothing central", none.verdict?.outcome,
+            AuthorizationVerdict.Outcome.NOT_APPLICABLE)
+        check("and no finding", none.findings.empty, true)
+        check("the trusting service is listed, not counted", none.trusting, #["Trusting"])
+        check("the reason points at §3.8", none.verdict?.reason?.contains("§3.8"), true)
+        val local = judgeAuthorization("/authorization-local.services", null)
+        check("no operation model and every service checking is decentralized", local.verdict?.outcome,
+            AuthorizationVerdict.Outcome.DECENTRALIZED)
+        check("with a problem saying no edge was judged",
+            local.problems.exists[contains("No operation model")], true)
+    }
+
+    private def static void whatTheAuthorizationFactsDoNotSettleIsUndecided() {
+        val result = judgeAuthorization("/authorization.services", "/authorization-unresolved.operation")
+        check("an edge with no configuration in the repository withholds the verdict",
+            result.verdict?.outcome, AuthorizationVerdict.Outcome.UNDECIDED)
+        check("and is not a finding", result.findings.empty, true)
+        check("the reason names the edge", result.undecided.head?.contains("Gateway"), true)
+    }
+
+    /**
+     * The one rule, called with plain values as the editor calls it.
+     */
+    private def static void authorizationVerdictsAreSharedWithTheEditor() {
+        val trusting = #{"A" -> #["none"], "B" -> #["apiKey"]}
+        val checking = #{"A" -> #["apiKey"], "B" -> #["oidc"]}
+        check("edge enforcing and a service trusting is centralized",
+            AuthorizationVerdict.of(#{"G" -> "enforced"}, trusting).outcome, AuthorizationVerdict.Outcome.CENTRALIZED)
+        check("and is the smell", AuthorizationVerdict.of(#{"G" -> "enforced"}, trusting).smell, true)
+        check("edge enforcing and every service checking is defence in depth",
+            AuthorizationVerdict.of(#{"G" -> "enforced"}, checking).outcome, AuthorizationVerdict.Outcome.DEFENCE_IN_DEPTH)
+        check("no edge and every service checking is decentralized",
+            AuthorizationVerdict.of(newLinkedHashMap, checking).outcome, AuthorizationVerdict.Outcome.DECENTRALIZED)
+        check("an edge forwarding everything is no edge",
+            AuthorizationVerdict.of(#{"G" -> "none"}, checking).outcome, AuthorizationVerdict.Outcome.DECENTRALIZED)
+        check("no edge and a service trusting is not this smell",
+            AuthorizationVerdict.of(newLinkedHashMap, trusting).outcome, AuthorizationVerdict.Outcome.NOT_APPLICABLE)
+        check("an unresolved edge withholds the verdict",
+            AuthorizationVerdict.of(#{"G" -> "unresolved"}, trusting).outcome, AuthorizationVerdict.Outcome.UNDECIDED)
+        check("unless another edge is known to enforce",
+            AuthorizationVerdict.of(#{"G" -> "unresolved", "H" -> "enforced"}, trusting).outcome,
+            AuthorizationVerdict.Outcome.CENTRALIZED)
+        check("no service fact is undecided",
+            AuthorizationVerdict.of(#{"G" -> "enforced"}, newLinkedHashMap).outcome, AuthorizationVerdict.Outcome.UNDECIDED)
+        check("a service with a none and a real check checks",
+            AuthorizationVerdict.of(#{"G" -> "enforced"}, #{"A" -> #["none", "basic"]}).outcome,
+            AuthorizationVerdict.Outcome.DEFENCE_IN_DEPTH)
+        check("the trusting services are named",
+            AuthorizationVerdict.of(#{"G" -> "enforced"}, trusting).trusting, #["A"])
+        check("the cause id is the system's", RootCause.ofAuthorization.id, "authorization:system")
+    }
+
+    private def static void theReportHasAnAuthorizationSection() {
+        val graph = new ServiceModelReader().read(#[
+            Paths.get(FIXTURES + "/authorization.services") as Path
+        ])
+        val deployment = new OperationModelReader().read(#[
+            Paths.get(FIXTURES + "/authorization.operation") as Path
+        ])
+        val report = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new CredentialResult, new InsufficientAccessControlDetector().detect(graph),
+            new ExposureResult, new UnauthenticatedTrafficDetector().detect(graph),
+            new CentralizedAuthorizationDetector().detect(graph, deployment), graph, emptyList)
+
+        check("the report has a section for the smell",
+            report.contains("## " + CentralizedAuthorizationDetector.SMELL), true)
+        check("it names the refactoring", report.contains("Use Decentralized Authorization"), true)
+        check("it states the system's verdict",
+            report.contains("| Authorization of the system | centralized at the edge |"), true)
+        check("it counts the trusting services", report.contains("| Services trusting the edge alone | 1 |"), true)
+        check("and the checking ones", report.contains("| Services checking requests themselves | 2 |"), true)
+        check("and the edges", report.contains("| Edge nodes enforcing authorization | 1 of 1 |"), true)
+        check("it says what has to change", report.contains("`authorization:system`"), true)
+        check("it names the trusting service", report.contains("| Gateway | Trusting |"), true)
+        check("and says how many smells it judged", report.contains("Four smells are judged"), true)
+        val clean = new SmellReport().write(
+            new NonSecuredCommunicationDetector().detect(graph),
+            new CredentialResult, new AccessResult, new ExposureResult, new AuthenticationResult,
+            judgeAuthorization("/authorization.services", "/authorization-none.operation"), graph, emptyList)
+        check("a system with no enforcing edge says so",
+            clean.contains("| Authorization of the system | not applicable, no edge enforces |"), true)
+        check("and lists the trusting service apart", clean.contains("### Checking nothing themselves"), true)
+        check("and has no cause", clean.contains("`authorization:system`"), false)
+    }
+
+    private def static void theAuthorizationFindingBecomesOneRequestForTheSystem() {
+        val requests = RefactoringRequests.ofAuthorization(
+            judgeAuthorization("/authorization.services", "/authorization.operation"),
+            "/tmp/system", "lemma-smell-refactoring:resolve-centralized-authorization")
+        check("one request for the system", requests.size, 1)
+        check("for the one cause", requests.head.rootCauseId, "authorization:system")
+        check("valid on its own", requests.head.valid, true)
+        check("and knows it is about authorization", requests.head.forAuthorization, true)
+        check("a system with no enforcing edge yields none",
+            RefactoringRequests.ofAuthorization(
+                judgeAuthorization("/authorization.services", "/authorization-none.operation"),
+                "/tmp/system", "x").empty, true)
+        check("and the record names the cause",
+            ProposalRecord.folderName(requests.head).contains("authorization-system"), true)
+    }
+
+    private def static void theAuthorizationPromptNamesTheEdgeAndTheServices() {
+        val request = RefactoringRequests.ofAuthorization(
+            judgeAuthorization("/authorization.services", "/authorization.operation"),
+            "/tmp/system", "lemma-smell-refactoring:resolve-centralized-authorization").head
+        val prompt = PromptBuilder.request(request)
+        val constraints = PromptBuilder.constraints(request)
+        check("the prompt names the skill", prompt.contains("resolve-centralized-authorization"), true)
+        check("and the smell", prompt.contains(AuthorizationVerdict.SMELL), true)
+        check("and the edge", prompt.contains("- Gateway"), true)
+        check("and the trusting service", prompt.contains("- Trusting"), true)
+        check("and the services that stay", prompt.contains("- Checking") && prompt.contains("- Introspecting"), true)
+        check("the constraints keep the edge's check", constraints.contains("Never remove the edge's check"), true)
+        check("and forbid weakening a rule", constraints.contains("Never weaken a per-operation rule"), true)
+        check("and copying a key", constraints.contains("Never copy a private key"), true)
+        check("and demand probes past the edge", constraints.contains("past the edge"), true)
+        check("they are not the §3.7 constraints", constraints == PromptBuilder.constraints, false)
+    }
+
+    private def static void anAuthorizationProposalIsRecordedAsItsOwnSmell() {
+        val request = RefactoringRequests.ofAuthorization(
+            judgeAuthorization("/authorization.services", "/authorization.operation"),
+            "/tmp/system", "lemma-smell-refactoring:resolve-centralized-authorization").head
+        val folder = Files.createTempDirectory("lemma-authorization-record")
+        val proposal = new de.fhdo.lemma.servicedsl.smells.refactoring.Proposal
+        proposal.patch = "diff --git a/x b/x\n"
+        val written = ProposalRecord.write(folder, request, proposal, "skill text")
+        val recorded = RecordedProposal.at(written)
+
+        check("the record names the smell", recorded.smell, AuthorizationVerdict.SMELL)
+        check("and knows it is about authorization", recorded.forAuthorization, true)
+        check("not about authentication", recorded.forAuthentication, false)
+        check("the commit message cites §3.10",
+            recorded.commitMessage.contains("§3.10, " + AuthorizationVerdict.SMELL), true)
+        check("and its subject carries a verb",
+            recorded.commitMessage.startsWith("Decentralize the authorization enforcement of the system\n"), true)
+        val model = Files.readString(written.resolve("model.txt"))
+        check("the record states who trusts the edge", model.contains("trusting      Trusting"), true)
+        check("and the edge", model.contains("edge          Gateway"), true)
     }
 }

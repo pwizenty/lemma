@@ -2,13 +2,15 @@
 
 **How to run it: [`docs/smell-resolution-guide.md`](../docs/smell-resolution-guide.md)** — the Eclipse route, the shell route, verification, and what to do when it goes wrong.
 
-Detects five smells of Ponce et al. (2022) in LEMMA models:
+Detects six smells of Ponce et al. (2022) in LEMMA models:
 **Non-Secured Service-to-Service Communications** (§3.7), from the channel
 facts, **Hardcoded secrets** (§3.6), from the credential facts,
 **Insufficient access control** (§3.1), from the filter-chain facts,
 **Publicly accessible microservices** (§3.2), from the exposure facts of
-the deployment, and **Unauthenticated traffic** (§3.8), from the
-request-authentication facts beside the channel facts. One run, one report, because all five read the same models. Select one or more `.services`
+the deployment, **Unauthenticated traffic** (§3.8), from the
+request-authentication facts beside the channel facts, and **Centralized
+authorization** (§3.10), from what the edge enforces against what the
+services check, over the whole system. One run, one report, because all six read the same models. Select one or more `.services`
 files, **Detect security smells** from the context menu, and a Markdown report
 lands beside the first of them and opens.
 
@@ -218,6 +220,38 @@ the findings the rule lists **mismatches** - a callee demanding a mechanism
 a reconstructed caller does not send - apart, because that is a broken
 system or a reading gap and not this smell.
 
+## What the authorization rule decides
+
+§3.10 is, in the paper's words, an application that *"only handles
+authorization centrally, typically at the edge, while it does not enact any
+fine-grained authorization control at the microservices-level"*: the
+services trust the gateway on its identity alone, the confused deputy. Two
+facts straddle two models: what each gateway or reverse proxy enforces
+(`EdgeAuthorization` on the edge node of the **operation model**, read from
+the edge's own configuration) and whether each service checks requests
+itself (`RequestAuthentication`, §3.8's fact in the **service models**; a
+service introspecting a token at an authority still checks). The rule
+judges **once, over the system**. The editor warns on the edge node's
+`EdgeAuthorization` aspect through `CentralizedAuthorizationValidator`, and
+both decide with `AuthorizationVerdict`.
+
+| The edge | The services behind it | Outcome |
+|---|---|---|
+| enforces | some check nothing | a **finding**: centralized at the edge, naming the services that trust it alone |
+| enforces | every one checks | clean: enforced at the edge and in every service |
+| none, or no edge node | every one checks | clean: decentralized |
+| none, or no edge node | some check nothing | **not applicable**: nothing is central, and what those services do not check is §3.8's and §3.1's finding |
+| `unresolved`, none enforcing | | **not decidable**: the edge's configuration is not in the repository |
+| | no service carries a `RequestAuthentication` | **not decidable** |
+
+One cause for the system, `authorization:system`, because the refactoring -
+token-based authorization enforced by each microservice, the issuer kept -
+is one architectural change however many services trust the edge. The
+smell is the inverse of the others: the edge checking is not the problem,
+the edge checking *alone* is, and a patch that switches the edge off makes
+the system look decentralized and removes the first line - the verify step
+counts the enforcing edges before and after.
+
 ## What it found in Lakeside Mutual
 
 ```
@@ -329,6 +363,29 @@ two that check nothing on the request; `POST /policies`, measured live as
 is the transport half of a door §3.7 already names, and the two reports say
 so side by side.
 
+§3.10, from the same models at `622632f`:
+
+```text
+ Authorization of the system       not applicable, no edge enforces
+ 1 edge node                       Proxy, the NGINX load-balancing demonstration: EdgeAuthorization none, it forwards everything
+ 2 services checking themselves    CustomerCore (an API key), CustomerSelfService (a user token)
+ 2 services checking nothing       CustomerManagement, PolicyManagement - §3.8's and §3.1's findings, listed apart
+ 1 with no authorization fact      RiskManagement, Node
+```
+
+Nothing is enforced at the edge, so nothing is central: the two backends
+that check nothing are open, not trusting a gateway. The system on which
+this smell would appear is one step away - §3.2's generated nginx gateway
+with an `auth_request` in front of these two services - and the report
+would then name them. The positive case is fixture-only,
+`test/fixtures/authorization.operation` over `authorization.services`.
+
+**§3.10 is open, to be returned to.** The rule has judged only a system
+that does not have the smell, and no generated proposal has been measured.
+It is done when the positive path has run end to end on the runnable
+fixture system MRF's backlog lists (a gateway that authorizes in front of
+services that do not) and a measured proposal is recorded.
+
 ## Where its view ends
 
 Counting services with no communication fact catches a service the
@@ -377,9 +434,11 @@ Every decision is defended by a mutation that turns it red:
 ## Structure
 
 `NonSecuredCommunicationDetector`, `HardcodedSecretsDetector`,
-`InsufficientAccessControlDetector` and `UnauthenticatedTrafficDetector` are
-each a function of a graph and nothing else: no file system, no workspace,
-no Eclipse. They share nothing but the
+`InsufficientAccessControlDetector`, `UnauthenticatedTrafficDetector` and
+`CentralizedAuthorizationDetector` are each a function of a graph and
+nothing else: no file system, no workspace, no Eclipse; the last takes the
+operation graph as well and judges the system once rather than per service
+or channel. They share nothing but the
 report and `RootCause`, because the three smells have nothing in common - one
 is about who talks to whom, one about what the repository holds, one about
 who may walk through a service's door, so a service that calls nobody can have

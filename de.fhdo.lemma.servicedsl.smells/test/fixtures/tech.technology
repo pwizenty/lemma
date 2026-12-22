@@ -57,6 +57,8 @@ technology smellTech {
             string keySetProperty;
             string scope;
             string pattern;
+            string enforcement;
+            string authorityProperty;
         }
 
         aspect CallCredential for microservices {
@@ -131,6 +133,11 @@ technology smellTech {
             string bindAddress;
             string protocol;
             string exposure;
+        }
+
+        aspect EdgeAuthorization<singleval> for containers, infrastructure {
+            string authorization;
+            string mechanism;
         }
     }
 }
